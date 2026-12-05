@@ -44,6 +44,7 @@ export function ProductCard({ product }: { product: ProductCardData }) {
     queryKey: ["wishlist-ids"],
     queryFn: () => getWishlistIdsFn(),
     enabled: !!user,
+    staleTime: 5 * 60_000,
   });
 
   const isWishlisted = wishlistIds?.includes(product.id) ?? false;

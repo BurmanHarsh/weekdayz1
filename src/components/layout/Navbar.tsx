@@ -64,13 +64,14 @@ export function Navbar() {
   const { data: products = [] } = useQuery({
     queryKey: ["products"],
     queryFn: () => listProductsFn(),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const { data: wishlist = [] } = useQuery({
     queryKey: ["wishlist"],
     queryFn: () => myWishlistFn(),
     enabled: !!user,
+    staleTime: 5 * 60_000,
   });
 
   const wishCount = wishlist.length;

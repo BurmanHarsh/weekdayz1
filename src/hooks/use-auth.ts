@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { createContext, createElement, useContext, useEffect, useState, useMemo, type ReactNode } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -48,7 +48,18 @@ function clearAdminCache() {
   }
 }
 
-export function useAuth() {
+interface AuthContextValue {
+  session: Session | null;
+  user: User | null;
+  loading: boolean;
+  isAdmin: boolean;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const SESSION_SYNC_MIN_INTERVAL_MS = 30_000;
+
+function useAuthState(): AuthContextValue {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,8 +67,14 @@ export function useAuth() {
 
   useEffect(() => {
     let alive = true;
+    let lastSyncedAt = 0;
 
-    const syncSession = async () => {
+    const syncSession = async (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSyncedAt < SESSION_SYNC_MIN_INTERVAL_MS) {
+        return;
+      }
+      lastSyncedAt = now;
       try {
         const { data } = await supabase.auth.getSession();
         if (!alive) return;
@@ -72,6 +89,7 @@ export function useAuth() {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (!alive) return;
+      lastSyncedAt = Date.now();
       setSession(s);
       setUser(s?.user ?? null);
       setLoading(false);
@@ -92,11 +110,11 @@ export function useAuth() {
       }
     });
 
-    syncSession();
+    syncSession(true);
 
     const handleFocusOrVisibility = () => {
       if (document.visibilityState === "visible") {
-        syncSession();
+        syncSession(false);
       }
     };
 
@@ -170,5 +188,20 @@ export function useAuth() {
     };
   }, [user]);
 
-  return { session, user, loading, isAdmin };
+  return useMemo(() => ({ session, user, loading, isAdmin }), [session, user, loading, isAdmin]);
+}
+
+/** Provides a single shared auth session and admin state across the entire app. */
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const value = useAuthState();
+  return createElement(AuthContext.Provider, { value }, children);
+}
+
+/** Reads shared auth state from AuthProvider (avoids duplicate session listeners per card). */
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return ctx;
 }

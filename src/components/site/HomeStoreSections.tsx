@@ -47,6 +47,8 @@ export function StoreHeroPromoBanner() {
         <img
           src={promoPackagingImg}
           alt="Upgrade Your Streetwear Game"
+          loading="lazy"
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700 ease-out"
         />
 
@@ -136,6 +138,8 @@ export function ValuePropsStoryScroll() {
           <img
             src="https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?q=80&w=1000&auto=format&fit=crop"
             alt="WEEKDAYZZ Streetwear"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-black/10" />

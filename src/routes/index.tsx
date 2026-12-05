@@ -119,7 +119,7 @@ function HeroCarousel() {
   const { data: serverPosters } = useQuery({
     queryKey: ["website-posters"],
     queryFn: () => getPostersFn(),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const [localPosters, setLocalPosters] = useState<WebsitePoster[]>(() => {
@@ -175,6 +175,9 @@ function HeroCarousel() {
     goTo((current + 1) % heroList.length);
   }, [heroList.length, goTo, current]);
 
+  const goNextRef = useRef(goNext);
+  goNextRef.current = goNext;
+
   const goPrev = useCallback(() => {
     if (heroList.length === 0) return;
     goTo((current - 1 + heroList.length) % heroList.length);
@@ -215,12 +218,12 @@ function HeroCarousel() {
   };
 
   useEffect(() => {
-    if (heroList.length === 0) return;
-    timerRef.current = setInterval(goNext, 5000);
+    if (heroList.length <= 1) return;
+    timerRef.current = setInterval(() => goNextRef.current(), 5000);
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [current, animating, heroList.length, goNext]);
+  }, [heroList.length]);
 
   if (heroList.length === 0) {
     return (
@@ -257,6 +260,8 @@ function HeroCarousel() {
             <img
               src={s.img}
               alt={s.title}
+              loading={idx === 0 ? "eager" : "lazy"}
+              decoding="async"
               className="h-full w-full object-cover object-center"
               style={{
                 transform: idx === current ? "scale(1)" : "scale(1.04)",
@@ -396,6 +401,8 @@ function CategoriesGrid() {
                 <img
                   src={c.img}
                   alt={c.label}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-500"
                 />
               </div>
@@ -427,6 +434,8 @@ function NewArrivalsBanner() {
           <img
             src={newArrivalImg}
             alt="New Arrivals"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
           />
           {/* Gradient overlay — strong at bottom */}
@@ -555,6 +564,8 @@ function StyleSpotlightSection({ products }: { products: ProductCardData[] }) {
           <img
             src={shalom2Img}
             alt="Best Sellers"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/30 to-black/10" />
@@ -599,6 +610,8 @@ function NewSeasonBanner() {
           <img
             src={shalom3Img}
             alt="New Season Collection"
+            loading="lazy"
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
           />
           {/* Dark overlay — centre-focused for text */}

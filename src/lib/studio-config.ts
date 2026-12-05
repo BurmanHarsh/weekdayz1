@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached, invalidateServerCache } from "@/lib/server-cache";
 import { z } from "zod";
 
 export interface StudioRates {
@@ -147,37 +148,40 @@ export function saveLocalStudioConfig(config: CustomStudioConfig): void {
 }
 
 export const getStudioConfigServer = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const supabase = getPublicClient();
-    const { data, error } = await supabase.storage
-      .from("product-images")
-      .download("custom_studio_settings.json");
+  return getCached("studio-config:get", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    try {
+      const supabase = getPublicClient();
+      const { data, error } = await supabase.storage
+        .from("product-images")
+        .download("custom_studio_settings.json");
 
-    if (!error && data) {
-      const text = await data.text();
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === "object") {
-        return {
-          rates: {
-            ...DEFAULT_STUDIO_RATES,
-            ...(parsed.rates || {}),
-          },
-          catalogs: Array.isArray(parsed.catalogs) && parsed.catalogs.length > 0
-            ? parsed.catalogs
-            : DEFAULT_CATALOGS,
-        } as CustomStudioConfig;
+      if (!error && data) {
+        const text = await data.text();
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === "object") {
+          return {
+            rates: {
+              ...DEFAULT_STUDIO_RATES,
+              ...(parsed.rates || {}),
+            },
+            catalogs: Array.isArray(parsed.catalogs) && parsed.catalogs.length > 0
+              ? parsed.catalogs
+              : DEFAULT_CATALOGS,
+          } as CustomStudioConfig;
+        }
       }
+    } catch (e: any) {
+      console.warn("[getStudioConfigServer] Storage read exception:", e?.message);
     }
-  } catch (e: any) {
-    console.warn("[getStudioConfigServer] Storage read exception:", e?.message);
-  }
-  return DEFAULT_STUDIO_CONFIG;
+    return DEFAULT_STUDIO_CONFIG;
+  });
 });
 
 export const saveStudioConfigServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) => z.any().parse(data))
   .handler(async ({ data, context }) => {
+    invalidateServerCache("studio-config:");
     try {
       const buffer = Buffer.from(JSON.stringify(data, null, 2), "utf-8");
 

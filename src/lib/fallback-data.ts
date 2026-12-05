@@ -53,7 +53,7 @@ let customProductsFetchPromise: Promise<FallbackProduct[]> | null = null;
 
 const STORAGE_BUCKET = "product-images";
 const STORAGE_PATH = "custom_products.json";
-const CUSTOM_PRODUCTS_CACHE_TTL_MS = 60_000;
+const CUSTOM_PRODUCTS_CACHE_TTL_MS = 5 * 60_000;
 
 export async function fetchStorageCustomProducts(): Promise<FallbackProduct[]> {
   const now = Date.now();

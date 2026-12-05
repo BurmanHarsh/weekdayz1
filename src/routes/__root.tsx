@@ -20,6 +20,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { CartDrawer } from "@/components/layout/CartDrawer";
+import { AuthProvider } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
@@ -136,26 +137,28 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="min-h-screen flex flex-col">
-        {!isAuthPage && <Navbar />}
-        <main className={`flex-1 ${!isAuthPage ? "pt-16 md:pt-20" : ""}`}>
-          <Outlet />
-        </main>
-        {!isAuthPage && <Footer />}
-      </div>
-      <CartDrawer />
-      <Toaster theme="light" position="bottom-right" />
-      <Analytics
-        route={analyticsRoute}
-        path={pathname}
-        basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
-        configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
-      />
-      <SpeedInsights
-        route={analyticsRoute}
-        basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
-        configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
-      />
+      <AuthProvider>
+        <div className="min-h-screen flex flex-col">
+          {!isAuthPage && <Navbar />}
+          <main className={`flex-1 ${!isAuthPage ? "pt-16 md:pt-20" : ""}`}>
+            <Outlet />
+          </main>
+          {!isAuthPage && <Footer />}
+        </div>
+        <CartDrawer />
+        <Toaster theme="light" position="bottom-right" />
+        <Analytics
+          route={analyticsRoute}
+          path={pathname}
+          basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
+          configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
+        />
+        <SpeedInsights
+          route={analyticsRoute}
+          basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
+          configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
+        />
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

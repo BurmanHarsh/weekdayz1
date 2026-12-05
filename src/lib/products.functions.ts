@@ -3,41 +3,44 @@ import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 import { getFallbackProductBySlug, getFallbackProducts, fetchStorageCustomProducts } from "@/lib/fallback-data";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached } from "@/lib/server-cache";
 
 export const listProducts = createServerFn({ method: "GET" }).handler(async () => {
-  const storageProductsPromise = fetchStorageCustomProducts();
-  try {
-    const supabase = getPublicClient();
-    const [{ data, error }] = await Promise.all([
-      supabase
-        .from("products")
-        .select("id, slug, title, description, price_cents, compare_at_price_cents, inventory_count, image_urls, sizes, colors, category")
-        .eq("is_active", true)
-        .order("created_at", { ascending: false }),
-      storageProductsPromise,
-    ]);
-    if (error) throw new Error(error.message);
-    
-    const dbProducts = (data ?? []).map((p) => {
-      if (!p.image_urls || p.image_urls.length === 0 || (p.image_urls.length === 1 && !p.image_urls[0])) {
-        const fallback = getFallbackProductBySlug(p.slug);
-        if (fallback && fallback.image_urls && fallback.image_urls.length > 0) {
-          return { ...p, image_urls: fallback.image_urls };
+  return getCached("products:list", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    const storageProductsPromise = fetchStorageCustomProducts();
+    try {
+      const supabase = getPublicClient();
+      const [{ data, error }] = await Promise.all([
+        supabase
+          .from("products")
+          .select("id, slug, title, description, price_cents, compare_at_price_cents, inventory_count, image_urls, sizes, colors, category")
+          .eq("is_active", true)
+          .order("created_at", { ascending: false }),
+        storageProductsPromise,
+      ]);
+      if (error) throw new Error(error.message);
+      
+      const dbProducts = (data ?? []).map((p) => {
+        if (!p.image_urls || p.image_urls.length === 0 || (p.image_urls.length === 1 && !p.image_urls[0])) {
+          const fallback = getFallbackProductBySlug(p.slug);
+          if (fallback && fallback.image_urls && fallback.image_urls.length > 0) {
+            return { ...p, image_urls: fallback.image_urls };
+          }
         }
+        return p;
+      });
+
+      // If database returned products, return them directly
+      if (dbProducts.length > 0) {
+        return dbProducts;
       }
-      return p;
-    });
 
-    // If database returned products, return them directly
-    if (dbProducts.length > 0) {
-      return dbProducts;
+      return getFallbackProducts();
+    } catch (error) {
+      console.warn("Falling back to local product data:", error);
+      return getFallbackProducts();
     }
-
-    return getFallbackProducts();
-  } catch (error) {
-    console.warn("Falling back to local product data:", error);
-    return getFallbackProducts();
-  }
+  });
 });
 
 export const getProductBySlug = createServerFn({ method: "GET" })
@@ -47,7 +50,8 @@ export const getProductBySlug = createServerFn({ method: "GET" })
     const decodedSlug = decodeURIComponent(rawSlug).trim();
     const cleanSlug = decodedSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
-    const storageProductsPromise = fetchStorageCustomProducts();
+    return getCached(`product:${cleanSlug || rawSlug}`, DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+      const storageProductsPromise = fetchStorageCustomProducts();
 
     // Helper: enrich product with fallback images if DB images are missing
     const enrichImages = (product: any) => {
@@ -135,7 +139,8 @@ export const getProductBySlug = createServerFn({ method: "GET" })
         p.slug.toLowerCase().replace(/-/g, " ") === decodedSlug.toLowerCase().replace(/-/g, " ")
     );
 
-    if (found) return found;
-    throw new Error("Product not found");
+      if (found) return found;
+      throw new Error("Product not found");
+    });
   });
 

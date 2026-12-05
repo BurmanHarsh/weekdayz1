@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 import { getFallbackReviews } from "@/lib/fallback-data";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached, invalidateServerCache } from "@/lib/server-cache";
 
 /**
  * Checks whether a user has at least one paid order containing the given product.
@@ -28,19 +29,21 @@ async function verifyPurchase(
 export const getProductReviews = createServerFn({ method: "GET" })
   .inputValidator((data) => z.object({ product_id: z.string().uuid() }).parse(data))
   .handler(async ({ data }) => {
-    try {
-      const supabase = getPublicClient();
-      const { data: reviews, error } = await supabase
-        .from("product_reviews")
-        .select("id, rating, body, created_at, user_id, profiles(full_name)")
-        .eq("product_id", data.product_id)
-        .order("created_at", { ascending: false });
-      if (error) throw new Error(error.message);
-      return reviews ?? [];
-    } catch (error) {
-      console.warn("Falling back to local reviews:", error);
-      return getFallbackReviews();
-    }
+    return getCached(`reviews:product:${data.product_id}`, DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+      try {
+        const supabase = getPublicClient();
+        const { data: reviews, error } = await supabase
+          .from("product_reviews")
+          .select("id, rating, body, created_at, user_id, profiles(full_name)")
+          .eq("product_id", data.product_id)
+          .order("created_at", { ascending: false });
+        if (error) throw new Error(error.message);
+        return reviews ?? [];
+      } catch (error) {
+        console.warn("Falling back to local reviews:", error);
+        return getFallbackReviews();
+      }
+    });
   });
 
 export const canUserReviewProduct = createServerFn({ method: "POST" })
@@ -96,6 +99,7 @@ export const submitReview = createServerFn({ method: "POST" })
         { onConflict: "user_id,product_id" }
       );
     if (error) throw new Error(error.message);
+    invalidateServerCache("reviews:");
     return { ok: true };
   });
 
@@ -109,29 +113,32 @@ export const deleteReview = createServerFn({ method: "POST" })
       .eq("user_id", context.userId)
       .eq("product_id", data.product_id);
     if (error) throw new Error(error.message);
+    invalidateServerCache("reviews:");
     return { ok: true };
   });
 
 /** Fetch the N most recent reviews site-wide for the homepage marquee. */
 export const listLatestReviews = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const supabase = getPublicClient();
-    const { data, error } = await supabase
-      .from("product_reviews")
-      .select("id, rating, body, created_at, profiles(full_name)")
-      .order("created_at", { ascending: false })
-      .limit(10);
-    if (error) throw new Error(error.message);
-    return (data ?? []).map((r: any) => ({
-      id: r.id as string,
-      reviewer_name: (r.profiles?.full_name as string | null) ?? "Anonymous",
-      rating: r.rating as number,
-      body: r.body as string,
-    }));
-  } catch {
-    // Return empty — homepage marquee is optional
-    return [];
-  }
+  return getCached("reviews:latest", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    try {
+      const supabase = getPublicClient();
+      const { data, error } = await supabase
+        .from("product_reviews")
+        .select("id, rating, body, created_at, profiles(full_name)")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((r: any) => ({
+        id: r.id as string,
+        reviewer_name: (r.profiles?.full_name as string | null) ?? "Anonymous",
+        rating: r.rating as number,
+        body: r.body as string,
+      }));
+    } catch {
+      // Return empty — homepage marquee is optional
+      return [];
+    }
+  });
 });
 
 

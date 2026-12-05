@@ -7,6 +7,7 @@ import { decrementFallbackInventory } from "./fallback-data";
 
 import { checkRateLimit } from "./rate-limiter";
 import { sanitizeInput } from "./security";
+import { invalidateServerCache } from "./server-cache";
 
 const OrderItemSchema = z.object({
   product_id: z.string().uuid().nullable().optional(),
@@ -113,6 +114,10 @@ export async function internalPlaceOrder(supabase: any, userId: string, data: an
         decrementFallbackInventory(i.product_id, i.quantity);
       })
     );
+    if (productItems.length > 0) {
+      invalidateServerCache("products:");
+      invalidateServerCache("product:");
+    }
 
     // 4. Set estimated delivery date (DTDC standard: 5–7 business days)
     const estimatedDelivery = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000);

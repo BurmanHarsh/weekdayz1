@@ -32,11 +32,46 @@ const SECURITY_HEADERS = {
   "Referrer-Policy": "strict-origin-when-cross-origin",
 };
 
-async function applySecurityHeaders(response: Response): Promise<Response> {
+const PUBLIC_CACHEABLE_PATH_PREFIXES = [
+  "/shop",
+  "/collections/",
+  "/product/",
+  "/bulk-orders",
+  "/privacy",
+  "/terms",
+  "/refunds",
+  "/shipping-policy",
+];
+
+function isPublicCacheablePage(pathname: string): boolean {
+  if (pathname === "/") return true;
+  return PUBLIC_CACHEABLE_PATH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+async function applySecurityHeaders(
+  response: Response,
+  request?: Request,
+  pathname?: string,
+): Promise<Response> {
   const newHeaders = new Headers(response.headers);
   Object.entries(SECURITY_HEADERS).forEach(([key, value]) => {
     newHeaders.set(key, value);
   });
+
+  if (
+    request?.method === "GET" &&
+    response.status === 200 &&
+    pathname &&
+    isPublicCacheablePage(pathname) &&
+    !newHeaders.has("Set-Cookie") &&
+    (newHeaders.get("content-type") ?? "").includes("text/html")
+  ) {
+    newHeaders.set(
+      "Cache-Control",
+      "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+    );
+  }
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -114,7 +149,7 @@ export default {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
       const normalizedResponse = await normalizeCatastrophicSsrResponse(response);
-      return await applySecurityHeaders(normalizedResponse);
+      return await applySecurityHeaders(normalizedResponse, request, url.pathname);
     } catch (error) {
       console.error(error);
       return await applySecurityHeaders(new Response(renderErrorPage(), {

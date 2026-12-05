@@ -1,6 +1,6 @@
 "use client";
-import React from "react";
-import { motion } from "motion/react";
+import React, { useRef } from "react";
+import { motion, useInView } from "motion/react";
 
 export interface TestimonialItem {
   text: string;
@@ -15,19 +15,20 @@ export const TestimonialsColumn = (props: {
   testimonials: TestimonialItem[];
   duration?: number;
 }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const isInView = useInView(containerRef, { margin: "100px" });
+
   return (
-    <div className={props.className}>
+    <div ref={containerRef} className={props.className}>
       <motion.div
-        animate={{
-          translateY: "-50%",
-        }}
+        animate={isInView ? { translateY: "-50%" } : undefined}
         transition={{
           duration: props.duration || 10,
           repeat: Infinity,
           ease: "linear",
           repeatType: "loop",
         }}
-        className="flex flex-col gap-6 pb-6 bg-background"
+        className="flex flex-col gap-6 pb-6 bg-background will-change-transform"
       >
         {[
           ...new Array(2).fill(0).map((_, index) => (

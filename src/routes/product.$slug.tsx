@@ -1047,7 +1047,7 @@ function YouMayAlsoLikeSection({ currentProductId, category }: { currentProductI
   const { data: allProducts = [] } = useQuery({
     queryKey: ["products"],
     queryFn: () => listProductsFn(),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const related = useMemo(() => {

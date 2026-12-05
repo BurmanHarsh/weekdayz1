@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached, invalidateServerCache } from "@/lib/server-cache";
 import { z } from "zod";
 
 export interface MockupColor {
@@ -68,29 +69,32 @@ export function saveLocalMockupColors(colors: MockupColor[]): void {
 }
 
 export const getMockupSettingsServer = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const supabase = getPublicClient();
-    const { data, error } = await supabase.storage
-      .from("product-images")
-      .download("mockup_settings.json");
+  return getCached("mockups:list", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    try {
+      const supabase = getPublicClient();
+      const { data, error } = await supabase.storage
+        .from("product-images")
+        .download("mockup_settings.json");
 
-    if (!error && data) {
-      const text = await data.text();
-      const parsed = JSON.parse(text);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed as MockupColor[];
+      if (!error && data) {
+        const text = await data.text();
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed as MockupColor[];
+        }
       }
+    } catch (e: any) {
+      console.warn("[getMockupSettingsServer] Storage read exception:", e?.message);
     }
-  } catch (e: any) {
-    console.warn("[getMockupSettingsServer] Storage read exception:", e?.message);
-  }
-  return DEFAULT_MOCKUP_COLORS;
+    return DEFAULT_MOCKUP_COLORS;
+  });
 });
 
 export const saveMockupSettingsServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) => z.array(z.any()).parse(data))
   .handler(async ({ data, context }) => {
+    invalidateServerCache("mockups:");
     try {
       const buffer = Buffer.from(JSON.stringify(data, null, 2), "utf-8");
 

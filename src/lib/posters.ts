@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached, invalidateServerCache } from "@/lib/server-cache";
 import { z } from "zod";
 
 export interface WebsitePoster {
@@ -36,29 +37,32 @@ export function cleanLegacyPosters(posters: WebsitePoster[]): WebsitePoster[] {
 const STORAGE_KEY = "weekdayz_website_posters_v2";
 
 export const getWebsitePostersServer = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const supabase = getPublicClient();
-    const { data, error } = await supabase.storage
-      .from("product-images")
-      .download("website_posters.json");
+  return getCached("posters:list", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    try {
+      const supabase = getPublicClient();
+      const { data, error } = await supabase.storage
+        .from("product-images")
+        .download("website_posters.json");
 
-    if (!error && data) {
-      const text = await data.text();
-      const parsed = JSON.parse(text);
-      if (Array.isArray(parsed)) {
-        return cleanLegacyPosters(parsed);
+      if (!error && data) {
+        const text = await data.text();
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed)) {
+          return cleanLegacyPosters(parsed);
+        }
       }
+    } catch (e: any) {
+      console.warn("[getWebsitePostersServer] Storage read exception:", e?.message);
     }
-  } catch (e: any) {
-    console.warn("[getWebsitePostersServer] Storage read exception:", e?.message);
-  }
-  return [];
+    return [];
+  });
 });
 
 export const saveWebsitePostersServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) => z.array(z.any()).parse(data))
   .handler(async ({ data, context }) => {
+    invalidateServerCache("posters:");
     try {
       const cleanData = cleanLegacyPosters(data);
       const buffer = Buffer.from(JSON.stringify(cleanData, null, 2), "utf-8");

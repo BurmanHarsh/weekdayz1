@@ -4,6 +4,7 @@ import { z } from "zod";
 import { sendShipped, sendDelivered } from "./email";
 import { getFallbackProducts, addCustomFallbackProduct, updateCustomFallbackProduct, deleteCustomFallbackProduct, saveStorageCustomProducts, removeStorageCustomProduct, fetchStorageCustomProducts, FallbackProduct } from "@/lib/fallback-data";
 import { uploadToR2, isR2Configured } from "@/lib/r2";
+import { invalidateServerCache } from "@/lib/server-cache";
 
 const ADMIN_EMAILS = [
   "burmanharsh886@gmail.com",
@@ -445,7 +446,11 @@ export const createProduct = createServerFn({ method: "POST" })
           .insert(productInsertPayload)
           .select("id")
           .single();
-        if (!error && row) return { id: row.id, slug: finalSlug };
+        if (!error && row) {
+          invalidateServerCache("products:");
+          invalidateServerCache("product:");
+          return { id: row.id, slug: finalSlug };
+        }
         if (error) console.warn("[createProduct] Admin client DB insert failed:", error.message);
       } catch (e: any) {
         console.warn("[createProduct] Admin client DB insert exception:", e?.message);
@@ -459,7 +464,11 @@ export const createProduct = createServerFn({ method: "POST" })
         .insert(productInsertPayload)
         .select("id")
         .single();
-      if (!error && row) return { id: row.id, slug: finalSlug };
+      if (!error && row) {
+        invalidateServerCache("products:");
+        invalidateServerCache("product:");
+        return { id: row.id, slug: finalSlug };
+      }
 
       // If error was duplicate slug (code 23505), retry once with random suffix
       if (error && (error.code === "23505" || error.message.includes("unique"))) {
@@ -469,7 +478,11 @@ export const createProduct = createServerFn({ method: "POST" })
           .insert({ ...productInsertPayload, slug: retrySlug })
           .select("id")
           .single();
-        if (!retryErr && retryRow) return { id: retryRow.id, slug: retrySlug };
+        if (!retryErr && retryRow) {
+          invalidateServerCache("products:");
+          invalidateServerCache("product:");
+          return { id: retryRow.id, slug: retrySlug };
+        }
       }
       if (error) console.warn("[createProduct] User client DB insert failed:", error.message);
     } catch (e: any) {
@@ -495,6 +508,8 @@ export const createProduct = createServerFn({ method: "POST" })
       created_at: new Date().toISOString(),
     };
     await saveStorageCustomProducts(newProduct, context.supabase, adminClient ?? undefined);
+    invalidateServerCache("products:");
+    invalidateServerCache("product:");
     return { id: newId, slug: finalSlug };
   });
 
@@ -603,7 +618,11 @@ export const updateProduct = createServerFn({ method: "POST" })
           .from("products")
           .update(updates)
           .eq("id", id);
-        if (!error) return { ok: true };
+        if (!error) {
+          invalidateServerCache("products:");
+          invalidateServerCache("product:");
+          return { ok: true };
+        }
       } catch (_) {}
     }
 
@@ -612,10 +631,16 @@ export const updateProduct = createServerFn({ method: "POST" })
         .from("products")
         .update(updates)
         .eq("id", id);
-      if (!error) return { ok: true };
+      if (!error) {
+        invalidateServerCache("products:");
+        invalidateServerCache("product:");
+        return { ok: true };
+      }
     } catch (_) {}
 
     updateCustomFallbackProduct(id, updates);
+    invalidateServerCache("products:");
+    invalidateServerCache("product:");
     return { ok: true };
   });
 
@@ -658,6 +683,8 @@ export const deleteProduct = createServerFn({ method: "POST" })
     if (slug !== data.id) {
       await removeStorageCustomProduct(slug, context.supabase);
     }
+    invalidateServerCache("products:");
+    invalidateServerCache("product:");
     return { ok: true };
   });
 

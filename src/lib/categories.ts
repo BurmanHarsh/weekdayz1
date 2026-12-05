@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getPublicClient } from "@/lib/supabase-server";
+import { DEFAULT_SERVER_CACHE_TTL_MS, getCached, invalidateServerCache } from "@/lib/server-cache";
 import { z } from "zod";
 
 import teesImg from "@/assets/tees.png";
@@ -57,29 +58,32 @@ export function mergeCategoriesWithDefaults(categories: StoreCategory[]): StoreC
 }
 
 export const getStoreCategoriesServer = createServerFn({ method: "GET" }).handler(async () => {
-  try {
-    const supabase = getPublicClient();
-    const { data, error } = await supabase.storage
-      .from("product-images")
-      .download("store_categories.json");
+  return getCached("categories:list", DEFAULT_SERVER_CACHE_TTL_MS, async () => {
+    try {
+      const supabase = getPublicClient();
+      const { data, error } = await supabase.storage
+        .from("product-images")
+        .download("store_categories.json");
 
-    if (!error && data) {
-      const text = await data.text();
-      const parsed = JSON.parse(text);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return mergeCategoriesWithDefaults(parsed);
+      if (!error && data) {
+        const text = await data.text();
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return mergeCategoriesWithDefaults(parsed);
+        }
       }
+    } catch (e: any) {
+      console.warn("[getStoreCategoriesServer] Storage read exception:", e?.message);
     }
-  } catch (e: any) {
-    console.warn("[getStoreCategoriesServer] Storage read exception:", e?.message);
-  }
-  return DEFAULT_CATEGORIES;
+    return DEFAULT_CATEGORIES;
+  });
 });
 
 export const saveStoreCategoriesServer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) => z.array(z.any()).parse(data))
   .handler(async ({ data, context }) => {
+    invalidateServerCache("categories:");
     try {
       const buffer = Buffer.from(JSON.stringify(data, null, 2), "utf-8");
 
