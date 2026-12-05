@@ -4,9 +4,14 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useLocation,
+  useParams,
   HeadContent,
   Scripts,
 } from "@tanstack/react-router";
+import { Analytics } from "@vercel/analytics/react";
+import { computeRoute } from "@vercel/analytics";
+import { SpeedInsights } from "@vercel/speed-insights/react";
 import { useEffect, type ReactNode } from "react";
 import { Toaster } from "sonner";
 
@@ -114,7 +119,11 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
-  const isAuthPage = router.state.location.pathname.startsWith('/auth');
+  const pathname = useLocation({ select: (loc) => loc.pathname });
+  const params = useParams({ strict: false });
+  const analyticsRoute =
+    computeRoute(pathname, params as Record<string, string | string[]>) ?? pathname;
+  const isAuthPage = pathname.startsWith('/auth');
 
   useEffect(() => {
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
@@ -136,6 +145,17 @@ function RootComponent() {
       </div>
       <CartDrawer />
       <Toaster theme="light" position="bottom-right" />
+      <Analytics
+        route={analyticsRoute}
+        path={pathname}
+        basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
+        configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
+      />
+      <SpeedInsights
+        route={analyticsRoute}
+        basePath={import.meta.env.VITE_VERCEL_OBSERVABILITY_BASEPATH}
+        configString={import.meta.env.VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG}
+      />
     </QueryClientProvider>
   );
 }

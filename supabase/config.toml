@@ -8,7 +8,7 @@ VITE_SUPABASE_URL="https://bxyffhhbibqvxhclxmwd.supabase.co"
 ADMIN_BOOTSTRAP_SECRET="weekdayz-secret-1337"
 
 RAZORPAY_KEY_ID="rzp_live_TEtasug4cgmYdw"
-RAZORPAY_KEY_SECRET="fFLWHehG4C7AnTFzgnCarU7K"
+RAZORPAY_KEY_SECRET="mAr3HLue7YZS2wFBCLZ0KEAZ"
 VITE_RAZORPAY_KEY_ID="rzp_live_TEtasug4cgmYdw"
 
 RESEND_API_KEY=""
