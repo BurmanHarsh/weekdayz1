@@ -9,10 +9,9 @@ import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { supabase } from "@/integrations/supabase/client";
+import { useCart } from "@/lib/cart-store";
 import { toast } from "sonner";
 import { useNavigate, Link } from "@tanstack/react-router";
-import { useServerFn } from "@tanstack/react-start";
-import { sendWelcomeEmail } from "@/lib/email";
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -283,11 +282,13 @@ function AuthFormContainer({
   onToggle,
   loading,
   onSubmit,
+  authError,
 }: {
   isSignIn: boolean;
   onToggle: () => void;
   loading: boolean;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  authError?: string | null;
 }) {
   const handleGoogleLogin = async () => {
     try {
@@ -322,6 +323,11 @@ function AuthFormContainer({
           {isSignIn ? "Sign up" : "Sign in"}
         </Button>
       </div>
+      {authError && (
+        <div className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-foreground leading-relaxed">
+          {authError}
+        </div>
+      )}
       <div className="relative text-center text-sm my-3 after:absolute after:inset-0 after:top-1/2 after:z-0 after:flex after:items-center after:border-t after:border-border">
         <span className="relative z-10 bg-background px-2 text-muted-foreground">
           Or continue with
@@ -380,9 +386,13 @@ const defaultSignUpContent = {
 export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) {
   const [isSignIn, setIsSignIn] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const hasCartItems = useCart((s) => s.items.length > 0);
   const navigate = useNavigate();
-  const sendWelcomeEmailFn = useServerFn(sendWelcomeEmail);
-  const toggleForm = () => setIsSignIn((prev) => !prev);
+  const toggleForm = () => {
+    setAuthError(null);
+    setIsSignIn((prev) => !prev);
+  };
 
   const finalSignInContent = {
     image: { ...defaultSignInContent.image, ...signInContent.image },
@@ -398,6 +408,7 @@ export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
+    setAuthError(null);
     const formData = new FormData(e.currentTarget);
     const email = formData.get("email") as string;
     const password = formData.get("password") as string;
@@ -405,7 +416,7 @@ export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) 
 
     try {
       if (!isSignIn) {
-        const { error } = await supabase.auth.signUp({
+        const { data: signUpData, error } = await supabase.auth.signUp({
           email,
           password,
           options: {
@@ -414,10 +425,11 @@ export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) 
           },
         });
         if (error) throw error;
-        void sendWelcomeEmailFn({ data: { email, name } }).catch((emailError) => {
-          console.error("Welcome email delivery failed:", emailError);
-        });
-        toast.success("Account created! Please check your email for confirmation.");
+        if (signUpData.session) {
+          toast.success("Account created! You're signed in.");
+        } else {
+          toast.success("Account created! Please check your email for confirmation.");
+        }
       } else {
         const { data: authData, error } = await supabase.auth.signInWithPassword({
           email,
@@ -449,9 +461,18 @@ export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) 
           }
         }
       }
-      navigate({ to: "/account" });
+      navigate({ to: hasCartItems ? "/checkout" : "/account" });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Authentication failed");
+      const msg = err instanceof Error ? err.message : "Authentication failed";
+      if (/rate limit|too many|quota|429/i.test(msg)) {
+        const friendly =
+          "Email verification is temporarily busy. Click \"Continue with Google\" below to sign in instantly and complete your order.";
+        setAuthError(friendly);
+        toast.error(friendly);
+      } else {
+        setAuthError(msg);
+        toast.error(msg);
+      }
     } finally {
       setLoading(false);
     }
@@ -471,6 +492,7 @@ export function AuthUI({ signInContent = {}, signUpContent = {} }: AuthUIProps) 
           onToggle={toggleForm}
           loading={loading}
           onSubmit={handleSubmit}
+          authError={authError}
         />
       </div>
 

@@ -248,11 +248,6 @@ function ProductPageInner() {
       toast.error("This item is currently out of stock");
       return;
     }
-    if (!user) {
-      toast.error("Please sign in to add items to your bag");
-      navigate({ to: "/auth" });
-      return;
-    }
     if (!size) {
       toast.error("Pick a size");
       return;
@@ -272,7 +267,14 @@ function ProductPageInner() {
       });
     }
     toast.success(`Added ${quantity} to bag`);
-    if (express) navigate({ to: "/checkout" });
+    if (express) {
+      if (!user) {
+        toast.info("Sign in (or Continue with Google) to complete checkout");
+        navigate({ to: "/auth" });
+        return;
+      }
+      navigate({ to: "/checkout" });
+    }
   };
 
   const handlePrevImg = (e?: React.MouseEvent) => {
