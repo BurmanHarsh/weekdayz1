@@ -18,22 +18,22 @@ export const STORE_POLICIES = [
   {
     category: "Returns",
     icon: RotateCcw,
-    standard: "Easy Exchange Support",
-    custom: "Exchange Support Available",
+    standard: "3-Day Exchange Only (No Returns)",
+    custom: "3-Day Exchange (Defects / Wrong Item)",
     highlight: false,
   },
   {
     category: "Exchange Window",
     icon: Clock,
-    standard: "Within 4 days of delivery",
-    custom: "Within 2 days of delivery",
+    standard: "Within 3 days of delivery",
+    custom: "Within 3 days of delivery",
     highlight: true,
   },
   {
     category: "Exchange Eligibility",
     icon: ShieldAlert,
-    standard: "Eligible items can be exchanged",
-    custom: "Eligible cases can be exchanged",
+    standard: "Size/color swap (unused, tags intact)",
+    custom: "Wrong size, wrong print, or defect",
     highlight: false,
   },
 ];
@@ -44,10 +44,10 @@ export function StorePoliciesNotice({ className, variant = "table" }: StorePolic
       <div className={cn("border border-border/80 bg-muted/30 p-3 text-xs space-y-1.5 rounded-lg", className)}>
         <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] text-foreground">
           <AlertCircle className="h-3.5 w-3.5 text-accent" />
-          <span>Store &amp; Exchange Policy</span>
+          <span>3-Day Exchange Policy</span>
         </div>
         <p className="text-muted-foreground text-[11px] leading-relaxed">
-          <strong>Secure Prepaid Checkout</strong> • <strong>Standard:</strong> Easy exchange support within 4 days of delivery • <strong>Custom:</strong> Exchange support within 2 days of delivery for eligible cases.
+          <strong>Secure Prepaid Checkout</strong> • <strong>3-Day Exchange Policy:</strong> Request an exchange within 3 days of delivery from Your Account (no direct returns).
         </p>
       </div>
     );

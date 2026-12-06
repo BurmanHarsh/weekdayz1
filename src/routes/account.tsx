@@ -1,11 +1,19 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { LogOut, Package, Heart, Sparkles, ChevronRight, ShoppingBag } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { LogOut, Package, Heart, Sparkles, ChevronRight, ShoppingBag, RotateCcw, X, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { myOrders } from "@/lib/orders.functions";
+import { myExchangeRequests, requestOrderExchange } from "@/lib/exchanges.functions";
+import {
+  EXCHANGE_REASONS,
+  getExchangeEligibility,
+  type ExchangeReason,
+  type ExchangeRequestRecord,
+} from "@/lib/exchange-policy";
 import { myWishlist } from "@/lib/wishlist.functions";
 import { myDesigns } from "@/lib/designs.functions";
 import { formatPrice } from "@/lib/format";
@@ -61,9 +69,11 @@ function DesignImage({ path }: { path: string }) {
 function AccountPage() {
   const { user, loading, isAdmin } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const addItem = useCart((s) => s.addItem);
   const { tab: searchTab } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<Tab>(searchTab ?? "orders");
+  const [exchangeOrder, setExchangeOrder] = useState<any | null>(null);
 
   useEffect(() => {
     if (searchTab) {
@@ -85,6 +95,21 @@ function AccountPage() {
     queryFn: () => myOrders(),
     enabled: Boolean(user),
   });
+
+  const myExchangesFn = useServerFn(myExchangeRequests);
+  const { data: exchanges = [] } = useQuery({
+    queryKey: ["my-exchanges", user?.id],
+    queryFn: () => myExchangesFn(),
+    enabled: Boolean(user),
+  });
+
+  const exchangeByOrderId = useMemo(() => {
+    const map = new Map<string, ExchangeRequestRecord>();
+    for (const ex of exchanges) {
+      map.set(ex.order_id, ex);
+    }
+    return map;
+  }, [exchanges]);
 
   const { data: wishlist } = useQuery({
     queryKey: ["wishlist", user?.id],
@@ -234,9 +259,11 @@ function AccountPage() {
                   const productSlug = firstItem?.product_slug;
                   const productTitle = firstItem?.title_snapshot;
                   const itemCount = o.order_items?.length ?? 0;
+                  const exchange = exchangeByOrderId.get(o.id) ?? null;
+                  const eligibility = getExchangeEligibility(o, exchange);
 
-                  const content = (
-                    <div className="flex items-center justify-between gap-4 bg-card border border-border rounded-xl p-5 hover:border-primary/30 transition-colors cursor-pointer">
+                  const headerRow = (
+                    <div className="flex items-center justify-between gap-4">
                       <div className="flex items-center gap-4">
                         <div className="h-12 w-12 rounded-lg overflow-hidden flex-shrink-0 border border-border bg-muted">
                           {productImage ? (
@@ -273,14 +300,71 @@ function AccountPage() {
                     </div>
                   );
 
-                  return productSlug ? (
-                    <li key={o.id}>
-                      <Link to="/product/$slug" params={{ slug: productSlug }}>
-                        {content}
-                      </Link>
+                  return (
+                    <li key={o.id} className="bg-card border border-border rounded-xl p-5 hover:border-primary/30 transition-colors space-y-3">
+                      {productSlug ? (
+                        <Link to="/product/$slug" params={{ slug: productSlug }} className="block">
+                          {headerRow}
+                        </Link>
+                      ) : (
+                        headerRow
+                      )}
+
+                      {/* 3-Day Exchange Status / Action Bar */}
+                      {(exchange || o.fulfillment_status === "delivered") && (
+                        <div className="pt-3 border-t border-border/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          {exchange ? (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  exchange.status === "completed"
+                                    ? "bg-emerald-500/15 text-emerald-700"
+                                    : exchange.status === "rejected"
+                                    ? "bg-destructive/15 text-destructive"
+                                    : "bg-amber-500/15 text-amber-700"
+                                }`}>
+                                  <RotateCcw className="h-3 w-3" />
+                                  Exchange: {exchange.status.replace(/_/g, " ")}
+                                </span>
+                                <span className="text-muted-foreground text-[11px]">
+                                  Size {exchange.current_size || "—"} → <strong>{exchange.requested_size}</strong>
+                                  {exchange.requested_color ? ` · ${exchange.requested_color}` : ""}
+                                </span>
+                              </div>
+                              {exchange.exchange_tracking_number && (
+                                <p className="text-[11px] text-muted-foreground">
+                                  Exchange Tracking: <span className="font-mono font-semibold text-foreground">{exchange.exchange_tracking_number}</span>
+                                </p>
+                              )}
+                              {exchange.admin_note && (
+                                <p className="text-[11px] text-muted-foreground">Note: {exchange.admin_note}</p>
+                              )}
+                            </div>
+                          ) : eligibility.eligible ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 font-semibold">
+                                <Clock className="h-3.5 w-3.5" />
+                                3-Day Exchange Window: {eligibility.daysRemaining} {eligibility.daysRemaining === 1 ? "day" : "days"} left
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setExchangeOrder(o)}
+                                className="inline-flex items-center gap-1.5 border border-foreground bg-foreground text-background px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider hover:opacity-90 transition-opacity"
+                              >
+                                <RotateCcw className="h-3 w-3" /> Request 3-Day Exchange
+                              </button>
+                            </>
+                          ) : (
+                            <div className="w-full flex items-center justify-between text-[11px] text-muted-foreground">
+                              <span>{eligibility.reason}</span>
+                              <Link to="/refunds" className="underline hover:text-foreground">
+                                3-Day Exchange Policy
+                              </Link>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </li>
-                  ) : (
-                    <li key={o.id}>{content}</li>
                   );
                 })}
               </ul>
@@ -386,6 +470,179 @@ function AccountPage() {
             )}
           </div>
         )}
+      </div>
+
+      {exchangeOrder && (
+        <ExchangeRequestModal
+          order={exchangeOrder}
+          onClose={() => setExchangeOrder(null)}
+          onSubmitted={() => {
+            setExchangeOrder(null);
+            qc.invalidateQueries({ queryKey: ["my-exchanges", user?.id] });
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const EXCHANGE_SIZES = ["S", "M", "L", "XL", "XXL"] as const;
+
+function ExchangeRequestModal({
+  order,
+  onClose,
+  onSubmitted,
+}: {
+  order: any;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const items = (order.order_items ?? []) as any[];
+  const [itemId, setItemId] = useState<string>(items[0]?.id ?? "");
+  const [reason, setReason] = useState<ExchangeReason>(EXCHANGE_REASONS[0]);
+  const [requestedSize, setRequestedSize] = useState<string>(items[0]?.size || "L");
+  const [requestedColor, setRequestedColor] = useState<string>(items[0]?.color || "");
+  const [notes, setNotes] = useState("");
+
+  const requestExchangeFn = useServerFn(requestOrderExchange);
+  const m = useMutation({
+    mutationFn: () =>
+      requestExchangeFn({
+        data: {
+          order_id: order.id,
+          item_id: itemId || undefined,
+          reason,
+          requested_size: requestedSize,
+          requested_color: requestedColor.trim() || undefined,
+          notes,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("3-day exchange request submitted!");
+      onSubmitted();
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to submit exchange request");
+    },
+  });
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-card border border-border w-full max-w-md rounded-xl shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-accent">3-Day Exchange Policy</p>
+            <h3 className="text-lg font-black">Order #{order.id.slice(0, 8).toUpperCase()}</h3>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 hover:bg-secondary rounded">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            m.mutate();
+          }}
+          className="p-5 space-y-4 text-sm"
+        >
+          {items.length > 1 && (
+            <div>
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                Item to Exchange
+              </label>
+              <select
+                value={itemId}
+                onChange={(e) => setItemId(e.target.value)}
+                className="w-full border border-border bg-background px-3 py-2 text-xs"
+              >
+                {items.map((it) => (
+                  <option key={it.id} value={it.id}>
+                    {it.title_snapshot} (Size {it.size})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div>
+            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+              Reason for Exchange
+            </label>
+            <select
+              value={reason}
+              onChange={(e) => setReason(e.target.value as ExchangeReason)}
+              className="w-full border border-border bg-background px-3 py-2 text-xs"
+            >
+              {EXCHANGE_REASONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                Replacement Size
+              </label>
+              <select
+                value={requestedSize}
+                onChange={(e) => setRequestedSize(e.target.value)}
+                className="w-full border border-border bg-background px-3 py-2 text-xs"
+              >
+                {EXCHANGE_SIZES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                Color (Optional)
+              </label>
+              <input
+                value={requestedColor}
+                onChange={(e) => setRequestedColor(e.target.value)}
+                placeholder="e.g. Black"
+                className="w-full border border-border bg-background px-3 py-2 text-xs"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+              Notes (Optional)
+            </label>
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Share details (unopened/unused with tags intact)..."
+              className="w-full border border-border bg-background px-3 py-2 text-xs"
+            />
+          </div>
+
+          <p className="text-[11px] text-muted-foreground leading-relaxed bg-secondary/40 p-2.5 border border-border">
+            Exchanges are available within <strong>3 days of delivery</strong> only. Items must be unused, unwashed, and have original tags intact.
+          </p>
+
+          <button
+            type="submit"
+            disabled={m.isPending}
+            className="w-full bg-foreground text-background py-3 text-xs font-bold uppercase tracking-widest hover:opacity-90 disabled:opacity-50"
+          >
+            {m.isPending ? "Submitting..." : "Submit 3-Day Exchange Request"}
+          </button>
+        </form>
       </div>
     </div>
   );

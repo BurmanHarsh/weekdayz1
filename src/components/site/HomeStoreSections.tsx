@@ -163,9 +163,9 @@ export function ValuePropsStoryScroll() {
             <div className="bg-[#1c3d32] text-white p-6 sm:p-8 flex flex-col justify-between space-y-8 border-b sm:border-b-0 sm:border-r border-border min-h-[220px]">
               <RotateCcw className="h-8 w-8 stroke-[1.5] text-white" />
               <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-white">EASY EXCHANGES</h3>
+                <h3 className="text-xs font-black uppercase tracking-wider text-white">3-DAY EXCHANGE</h3>
                 <p className="text-xs text-white/75 mt-1.5 leading-relaxed">
-                  4-day standard exchange &amp; 2-day custom exchange.
+                  Easy 3-day exchange window from delivery on eligible orders.
                 </p>
               </div>
             </div>
@@ -547,7 +547,7 @@ export function StoreFaqSection() {
     },
     {
       q: "Can I return or exchange a product?",
-      a: "We offer dedicated exchange support! Standard orders have an exchange window within 4 days of delivery (eligible items can be exchanged for size or color). Custom orders have an exchange window within 2 days of delivery for eligible cases (wrong size or incorrect print delivered).",
+      a: "We offer a 3-day exchange policy from the date of delivery (no direct returns or cash refunds). Standard orders can be exchanged within 3 days for size or color (unused with tags intact), and custom orders can be exchanged within 3 days if the wrong size, wrong item, or a print defect was delivered. You can submit an exchange request directly from Your Account → Orders.",
     },
     {
       q: "Are payments secure? Do you accept COD?",

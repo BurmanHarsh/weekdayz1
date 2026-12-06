@@ -8,7 +8,7 @@ export const Route = createFileRoute("/cart")({
   head: () => ({
     meta: [
       { title: "Your Bag — Weekdayzz" },
-      { name: "description", content: "Review your bag before checkout. 100% prepaid with quick exchange." },
+      { name: "description", content: "Review your bag before checkout. 100% prepaid with a 3-day exchange policy." },
     ],
   }),
   component: CartPage,

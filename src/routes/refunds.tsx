@@ -5,8 +5,8 @@ import { ShieldCheck, AlertCircle, RotateCcw, PackageCheck } from "lucide-react"
 export const Route = createFileRoute("/refunds")({
   head: () => ({
     meta: [
-      { title: "Store & Exchange Policy — Weekdayzz" },
-      { name: "description", content: "Official exchange guidelines and store policy for Weekdayzz standard and custom orders." },
+      { title: "3-Day Exchange Policy — Weekdayzz" },
+      { name: "description", content: "Official 3-day exchange policy and guidelines for Weekdayzz standard and custom orders." },
     ],
   }),
   component: RefundsPage,
@@ -42,30 +42,38 @@ function RefundsPage() {
         <section className="bg-card border border-border p-6 rounded-xl space-y-2">
           <div className="flex items-center gap-2 text-accent font-bold uppercase tracking-wider text-xs">
             <RotateCcw className="h-4 w-4" />
-            <span>2. Returns — Easy Exchange Support</span>
+            <span>2. 3-Day Exchange Policy (No Direct Returns)</span>
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            We provide dedicated exchange support across all purchases. While direct returns for refunds are not accepted once dispatched to maintain strict quality standards, eligible items and orders can easily be exchanged within our designated exchange windows.
+            We offer a <strong>3-day exchange policy</strong> across all eligible orders from the date of delivery. Direct returns for cash refunds are not accepted once dispatched; instead, you can submit an exchange request directly from{" "}
+            <Link to="/account" search={{ tab: "orders" }} className="text-foreground underline font-semibold">
+              Your Account → Orders
+            </Link>{" "}
+            within 3 days of delivery.
           </p>
         </section>
 
         <section className="bg-card border border-border p-6 rounded-xl space-y-2">
           <div className="flex items-center gap-2 text-foreground font-bold uppercase tracking-wider text-xs">
             <RotateCcw className="h-4 w-4 text-accent" />
-            <span>3. Standard Orders: Within 4 Days of Delivery</span>
+            <span>3. Standard Orders: Within 3 Days of Delivery</span>
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            For all standard catalog drops and products, you can request an exchange <strong>within 4 days of delivery</strong>. Eligible items can be exchanged for standard size or color replacements. The garment must be completely unused, unwashed, and retained with all original tags attached.
+            For all standard catalog drops and products, you can request an exchange <strong>within 3 days of delivery</strong> for size or color replacements. The garment must be completely unused, unwashed, and retained with all original tags attached.
           </p>
         </section>
 
         <section className="bg-card border border-border p-6 rounded-xl space-y-2">
           <div className="flex items-center gap-2 text-foreground font-bold uppercase tracking-wider text-xs">
             <ShieldCheck className="h-4 w-4 text-accent" />
-            <span>4. Custom Orders: Within 2 Days of Delivery</span>
+            <span>4. Custom Orders: Within 3 Days of Delivery</span>
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
-            Because custom orders are custom printed individually to your specifications, exchange requests must be submitted <strong>within 2 days of delivery</strong>. Eligible cases can be exchanged (valid if wrong size was delivered or an incorrect print/defective graphic was printed on our part). Please provide clear unboxing photos or videos to support@weekdayzz.in.
+            Because custom orders are printed individually to your specifications, exchange requests must be submitted <strong>within 3 days of delivery</strong> and are valid for wrong size delivered, wrong item/color, or print/manufacturing defects. Please submit your request in{" "}
+            <Link to="/account" search={{ tab: "orders" }} className="text-foreground underline font-semibold">
+              Your Account → Orders
+            </Link>{" "}
+            or share unboxing photos/videos at support@weekdayzz.in.
           </p>
         </section>
       </div>

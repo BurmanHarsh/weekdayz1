@@ -5,6 +5,7 @@ import { sendShipped, sendDelivered } from "./email";
 import { getFallbackProducts, addCustomFallbackProduct, updateCustomFallbackProduct, deleteCustomFallbackProduct, saveStorageCustomProducts, removeStorageCustomProduct, fetchStorageCustomProducts, FallbackProduct } from "@/lib/fallback-data";
 import { uploadToR2, isR2Configured } from "@/lib/r2";
 import { invalidateServerCache } from "@/lib/server-cache";
+import { recordOrderDeliveredAt } from "@/lib/exchanges.functions";
 
 const ADMIN_EMAILS = [
   "burmanharsh886@gmail.com",
@@ -247,13 +248,21 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
       .eq("id", data.id);
     if (error) throw new Error(error.message);
 
-    // Fire transactional email on key status changes (non-blocking)
+    // Record delivery timestamp and fire transactional email on key status changes
     if (data.fulfillment_status === "shipped" || data.fulfillment_status === "delivered") {
       const { data: orderRow } = await context.supabase
         .from("orders")
-        .select("shipping_details, tracking_number")
+        .select("user_id, shipping_details, tracking_number")
         .eq("id", data.id)
         .single();
+      if (data.fulfillment_status === "delivered" && orderRow?.user_id) {
+        await recordOrderDeliveredAt(
+          context.supabase,
+          data.id,
+          orderRow.user_id,
+          new Date().toISOString(),
+        );
+      }
       const shipping = (orderRow?.shipping_details ?? {}) as Record<string, string>;
       const emailAddr = shipping.email;
       if (emailAddr) {

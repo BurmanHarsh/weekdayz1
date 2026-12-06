@@ -751,7 +751,7 @@ function ProductPageInner() {
             </div>
             <div className="flex flex-col items-center gap-2 text-center">
               <RotateCcw className="h-5 w-5 text-foreground" />
-              <span className="text-[10px] uppercase tracking-widest text-muted-foreground leading-tight">15-day returns</span>
+              <span className="text-[10px] uppercase tracking-widest text-muted-foreground leading-tight">3-day exchange</span>
             </div>
             <div className="flex flex-col items-center gap-2 text-center">
               <ShieldCheck className="h-5 w-5 text-foreground" />
@@ -761,11 +761,12 @@ function ProductPageInner() {
 
           {/* Accordions */}
           {([
-            { id: "offers", title: "Offers & Discounts", content: "• Use code FIRST10 for 10% off your first order.\n• Buy 2 and save 10% automatically.\n• Free shipping on orders above ₹999.\n• COD available across India." },
+            { id: "offers", title: "Offers & Discounts", content: "• Use code FIRST10 for 10% off your first order.\n• Buy 2 and save 10% automatically.\n• Free shipping on orders above ₹999.\n• 100% prepaid checkout via UPI, Cards & NetBanking." },
             { id: "desc", title: "Description", content: product.description ?? "Premium quality garment crafted with 240+ GSM heavyweight cotton. Boxy oversized fit with drop shoulders. Pre-shrunk and bio-washed for long-lasting comfort." },
             { id: "care", title: "Care Instructions", content: "• Machine wash cold at 30°C with similar colors.\n• Do not bleach.\n• Tumble dry on low heat.\n• Iron inside out at medium heat.\n• Do not dry clean." },
-            { id: "shipping", title: "Shipping", content: "• Standard delivery: 2–4 business days (Metro cities).\n• Remote areas: 4–7 business days.\n• Free shipping on orders above ₹999.\n• Express delivery available at checkout.\n• Cash on Delivery (COD) available." },
-            { id: "payment", title: "Payment", content: "• UPI: Google Pay, PhonePe, Paytm.\n• Cards: Visa, Mastercard, Rupay.\n• Net Banking.\n• Cash on Delivery (COD) — OTP verified.\n• 100% secured by Razorpay SSL encryption." },
+            { id: "exchange", title: "3-Day Exchange Policy", content: "• Exchange eligible items within 3 days of delivery for size, color, wrong item, or print/manufacturing defects.\n• No direct returns or cash refunds once delivered.\n• Items must be unused, unwashed, and have original tags intact.\n• Submit an exchange request directly from Your Account → Orders within 3 days of delivery." },
+            { id: "shipping", title: "Shipping", content: "• Standard delivery: 2–4 business days (Metro cities).\n• Remote areas: 4–7 business days.\n• Free shipping on orders above ₹999.\n• Express delivery available at checkout." },
+            { id: "payment", title: "Payment", content: "• 100% Prepaid Only (No COD).\n• UPI: Google Pay, PhonePe, Paytm.\n• Cards: Visa, Mastercard, Rupay.\n• Net Banking.\n• 100% secured by Razorpay SSL encryption." },
           ]).map(({ id, title, content }) => (
             <div key={id} className="border-b border-border">
               <button

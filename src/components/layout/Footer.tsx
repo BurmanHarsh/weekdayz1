@@ -12,7 +12,7 @@ export function Footer() {
           </Link>
           <p className="mt-4 text-sm text-muted-foreground max-w-sm">
             Premium streetwear for the always-online generation. Drops every week.
-            Custom prints any day. 100% prepaid &amp; hassle-free exchange.
+            Custom prints any day. 100% prepaid &amp; 3-day exchange policy.
           </p>
         </div>
         <div>
@@ -27,7 +27,7 @@ export function Footer() {
         <div>
           <h4 className="text-xs uppercase tracking-widest text-muted-foreground mb-4">Help & Policy</h4>
           <ul className="space-y-2 text-sm">
-            <li><Link to="/refunds" className="hover:text-accent">Store Policies &amp; Exchanges</Link></li>
+            <li><Link to="/refunds" className="hover:text-accent">3-Day Exchange Policy</Link></li>
             <li><Link to="/shipping-policy" className="hover:text-accent">Shipping Policy</Link></li>
             <li><Link to="/terms" className="hover:text-accent">Terms &amp; Conditions</Link></li>
             <li><Link to="/privacy" className="hover:text-accent">Privacy Policy</Link></li>

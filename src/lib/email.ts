@@ -256,6 +256,7 @@ export async function sendDelivered(
   orderId: string
 ): Promise<void> {
   const safeOrderId = escapeHtml(orderId.slice(0, 8).toUpperCase());
+  const accountUrl = `${process.env.VITE_SITE_URL ?? "https://weekdayzz.in"}/account?tab=orders`;
   await sendEmail({
     to,
     subject: `Delivered! Order #${safeOrderId}`,
@@ -264,8 +265,69 @@ export async function sendDelivered(
         <h1 style="font-size:28px;margin-bottom:8px">Delivered 🎉</h1>
         <p>Order <strong>#${safeOrderId}</strong> has been delivered. Hope you love it!</p>
         <p>Drop a review — it means the world to us.</p>
+        <p style="margin-top:16px;padding:12px;background:#f9f9f9;border:1px solid #eee;font-size:13px;color:#444;">
+          <strong>3-Day Exchange Policy:</strong> Need a different size or spotted a print issue? You can request an exchange within <strong>3 days of delivery</strong> from <a href="${accountUrl}" style="color:#111;font-weight:bold;">Your Account → Orders</a>.
+        </p>
         <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
         <p style="font-size:12px;color:#888">Weekdayzz · Built for the always-online generation</p>
+      </div>
+    `,
+  });
+}
+
+export async function sendExchangeRequested(
+  to: string,
+  orderId: string,
+  reason: string,
+  requestedSize: string
+): Promise<void> {
+  const safeOrderId = escapeHtml(orderId.slice(0, 8).toUpperCase());
+  const safeReason = escapeHtml(reason);
+  const safeSize = escapeHtml(requestedSize);
+  const accountUrl = `${process.env.VITE_SITE_URL ?? "https://weekdayzz.in"}/account?tab=orders`;
+
+  await sendEmail({
+    to,
+    subject: `Exchange Request Received — Order #${safeOrderId} | Weekdayzz`,
+    html: `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h1 style="font-size:24px;margin-bottom:8px">3-Day Exchange Request Received</h1>
+        <p>We've received your exchange request for order <strong>#${safeOrderId}</strong>.</p>
+        <p style="font-size:14px;color:#444;">
+          <strong>Reason:</strong> ${safeReason}<br/>
+          <strong>Requested Size:</strong> ${safeSize}
+        </p>
+        <p style="font-size:13px;color:#666;">Our team will review your request and schedule pickup shortly. You can track your exchange status anytime under <a href="${accountUrl}" style="color:#111;font-weight:bold;">Your Account → Orders</a>.</p>
+        <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
+        <p style="font-size:12px;color:#888">Weekdayzz · 3-Day Exchange Policy</p>
+      </div>
+    `,
+  });
+}
+
+export async function sendExchangeStatusUpdate(
+  to: string,
+  orderId: string,
+  status: string,
+  adminNote?: string,
+  trackingId?: string | null
+): Promise<void> {
+  const safeOrderId = escapeHtml(orderId.slice(0, 8).toUpperCase());
+  const safeStatus = escapeHtml(status.replace(/_/g, " ").toUpperCase());
+  const safeNote = adminNote ? escapeHtml(adminNote) : "";
+  const safeTracking = trackingId ? escapeHtml(trackingId) : "";
+
+  await sendEmail({
+    to,
+    subject: `Exchange Update (${safeStatus}) — Order #${safeOrderId} | Weekdayzz`,
+    html: `
+      <div style="font-family:sans-serif;max-width:600px;margin:0 auto">
+        <h1 style="font-size:24px;margin-bottom:8px">Exchange Status: ${safeStatus}</h1>
+        <p>Your 3-day exchange request for order <strong>#${safeOrderId}</strong> has been updated to <strong>${safeStatus}</strong>.</p>
+        ${safeTracking ? `<p><strong>Exchange Tracking ID:</strong> ${safeTracking}</p>` : ""}
+        ${safeNote ? `<p style="padding:12px;background:#f9f9f9;border:1px solid #eee;font-size:13px;color:#444;"><strong>Note from team:</strong> ${safeNote}</p>` : ""}
+        <hr style="border:none;border-top:1px solid #eee;margin:24px 0">
+        <p style="font-size:12px;color:#888">Weekdayzz · 3-Day Exchange Policy</p>
       </div>
     `,
   });
