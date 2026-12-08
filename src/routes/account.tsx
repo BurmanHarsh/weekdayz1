@@ -2,11 +2,29 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { LogOut, Package, Heart, Sparkles, ChevronRight, ShoppingBag, RotateCcw, X, Clock } from "lucide-react";
+import {
+  LogOut,
+  Package,
+  Heart,
+  Sparkles,
+  ChevronRight,
+  ChevronDown,
+  ShoppingBag,
+  RotateCcw,
+  X,
+  Clock,
+  CheckCircle2,
+  Truck,
+  ExternalLink,
+  Copy,
+  RefreshCw,
+  MapPin,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 import { myOrders } from "@/lib/orders.functions";
+import { formatEstimatedDeliveryDate, getDtdcTrackingUrl } from "@/lib/shipping";
 import { myExchangeRequests, requestOrderExchange } from "@/lib/exchanges.functions";
 import {
   EXCHANGE_REASONS,
@@ -24,10 +42,12 @@ import { LoyaltyStampCard } from "@/components/site/LoyaltyStampCard";
 type Tab = "orders" | "wishlist" | "designs";
 
 export const Route = createFileRoute("/account")({
-  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab; order?: string } => {
     const tabStr = typeof search.tab === "string" ? search.tab : undefined;
+    const orderStr = typeof search.order === "string" ? search.order : undefined;
     return {
       tab: tabStr === "wishlist" || tabStr === "designs" || tabStr === "orders" ? tabStr : undefined,
+      order: orderStr,
     };
   },
   head: () => ({
@@ -71,8 +91,9 @@ function AccountPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const addItem = useCart((s) => s.addItem);
-  const { tab: searchTab } = Route.useSearch();
+  const { tab: searchTab, order: searchOrderId } = Route.useSearch();
   const [activeTab, setActiveTab] = useState<Tab>(searchTab ?? "orders");
+  const [expandedOrderId, setExpandedOrderId] = useState<string | null>(searchOrderId ?? null);
   const [exchangeOrder, setExchangeOrder] = useState<any | null>(null);
 
   useEffect(() => {
@@ -80,6 +101,13 @@ function AccountPage() {
       setActiveTab(searchTab);
     }
   }, [searchTab]);
+
+  useEffect(() => {
+    if (searchOrderId) {
+      setActiveTab("orders");
+      setExpandedOrderId(searchOrderId);
+    }
+  }, [searchOrderId]);
 
   useEffect(() => {
     if (loading) return;
@@ -90,11 +118,23 @@ function AccountPage() {
     }
   }, [loading, user, isAdmin, navigate]);
 
-  const { data: orders } = useQuery({
+  const {
+    data: orders,
+    isFetching: ordersFetching,
+    refetch: refetchOrders,
+  } = useQuery({
     queryKey: ["my-orders", user?.id],
     queryFn: () => myOrders(),
     enabled: Boolean(user),
+    staleTime: 15_000,
+    refetchOnMount: "always",
   });
+
+  useEffect(() => {
+    if (!expandedOrderId && orders && orders.length > 0) {
+      setExpandedOrderId(orders[0].id);
+    }
+  }, [orders, expandedOrderId]);
 
   const myExchangesFn = useServerFn(myExchangeRequests);
   const { data: exchanges = [] } = useQuery({
@@ -236,12 +276,41 @@ function AccountPage() {
         {/* ── Orders Tab ── */}
         {activeTab === "orders" && (
           <div>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-display text-2xl font-black">Your Orders</h2>
-              <Link to="/shop" className="inline-flex items-center gap-1 text-xs uppercase tracking-widest text-primary font-semibold hover:underline">
-                <ShoppingBag className="h-3.5 w-3.5" /> Shop more
-              </Link>
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <div>
+                <h2 className="text-display text-2xl font-black">Your Orders &amp; Tracking</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Click any order to view live fulfillment progress and DTDC tracking details.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => refetchOrders()}
+                  disabled={ordersFetching}
+                  className="inline-flex items-center gap-1.5 border border-border px-3 py-1.5 text-xs uppercase tracking-widest font-semibold hover:border-foreground transition-colors disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${ordersFetching ? "animate-spin" : ""}`} />
+                  Refresh
+                </button>
+                <Link to="/shop" className="inline-flex items-center gap-1 text-xs uppercase tracking-widest text-primary font-semibold hover:underline">
+                  <ShoppingBag className="h-3.5 w-3.5" /> Shop more
+                </Link>
+              </div>
             </div>
+            {searchOrderId && (
+              <div className="mb-5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 flex items-center gap-3 text-xs">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                <div>
+                  <p className="font-bold text-foreground">
+                    Order #{searchOrderId.slice(0, 8).toUpperCase()} confirmed!
+                  </p>
+                  <p className="text-muted-foreground mt-0.5">
+                    We&apos;ve received your payment. Track your order status and DTDC tracking number right here anytime.
+                  </p>
+                </div>
+              </div>
+            )}
             {!orders?.length ? (
               <div className="rounded-2xl border border-dashed border-border p-16 text-center bg-card">
                 <Package className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
@@ -256,59 +325,63 @@ function AccountPage() {
                 {orders.map((o: any) => {
                   const firstItem = o.order_items?.[0];
                   const productImage = firstItem?.image_snapshot;
-                  const productSlug = firstItem?.product_slug;
                   const productTitle = firstItem?.title_snapshot;
                   const itemCount = o.order_items?.length ?? 0;
                   const exchange = exchangeByOrderId.get(o.id) ?? null;
                   const eligibility = getExchangeEligibility(o, exchange);
-
-                  const headerRow = (
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-4">
-                        <div className="h-12 w-12 rounded-lg overflow-hidden flex-shrink-0 border border-border bg-muted">
-                          {productImage ? (
-                            <img src={productImage} alt={productTitle ?? "Product"} className="h-full w-full object-cover" />
-                          ) : (
-                            <div className="h-full w-full flex items-center justify-center">
-                              <Package className="h-5 w-5 text-muted-foreground" />
-                            </div>
-                          )}
-                        </div>
-                        <div>
-                          {productTitle && (
-                            <p className="text-sm font-semibold leading-snug line-clamp-1">{productTitle}</p>
-                          )}
-                          <p className="text-xs font-bold tracking-wide text-muted-foreground">
-                            #{o.id.slice(0, 8).toUpperCase()}
-                            {itemCount > 1 && <span className="ml-1.5 text-foreground/60">+{itemCount - 1} more</span>}
-                          </p>
-                          <p className="text-[11px] text-muted-foreground uppercase tracking-wider mt-0.5">
-                            {new Date(o.created_at).toLocaleDateString()} · {o.fulfillment_status}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right flex-shrink-0">
-                        <p className="font-bold">{formatPrice(o.total_cents)}</p>
-                        <span className={`inline-block mt-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full ${
-                          o.payment_status === "paid"
-                            ? "bg-green-100 text-green-700"
-                            : "bg-yellow-100 text-yellow-700"
-                        }`}>
-                          {o.payment_status}
-                        </span>
-                      </div>
-                    </div>
-                  );
+                  const isExpanded = expandedOrderId === o.id;
 
                   return (
-                    <li key={o.id} className="bg-card border border-border rounded-xl p-5 hover:border-primary/30 transition-colors space-y-3">
-                      {productSlug ? (
-                        <Link to="/product/$slug" params={{ slug: productSlug }} className="block">
-                          {headerRow}
-                        </Link>
-                      ) : (
-                        headerRow
-                      )}
+                    <li key={o.id} className="bg-card border border-border rounded-xl p-5 hover:border-primary/30 transition-colors space-y-4">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedOrderId(isExpanded ? null : o.id)}
+                        className="w-full text-left flex items-center justify-between gap-4 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className="h-12 w-12 rounded-lg overflow-hidden flex-shrink-0 border border-border bg-muted">
+                            {productImage ? (
+                              <img src={productImage} alt={productTitle ?? "Product"} className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="h-full w-full flex items-center justify-center">
+                                <Package className="h-5 w-5 text-muted-foreground" />
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            {productTitle && (
+                              <p className="text-sm font-semibold leading-snug line-clamp-1">{productTitle}</p>
+                            )}
+                            <p className="text-xs font-bold tracking-wide text-muted-foreground">
+                              #{o.id.slice(0, 8).toUpperCase()}
+                              {itemCount > 1 && <span className="ml-1.5 text-foreground/60">+{itemCount - 1} more</span>}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground uppercase tracking-wider mt-0.5">
+                              {new Date(o.created_at).toLocaleDateString("en-IN")} · {o.fulfillment_status}
+                              {o.tracking_number ? ` · DTDC ${o.tracking_number}` : ""}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 flex-shrink-0">
+                          <div className="text-right">
+                            <p className="font-bold">{formatPrice(o.total_cents)}</p>
+                            <span className={`inline-block mt-1 text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full ${
+                              o.payment_status === "paid"
+                                ? "bg-green-100 text-green-700"
+                                : "bg-yellow-100 text-yellow-700"
+                            }`}>
+                              {o.payment_status}
+                            </span>
+                          </div>
+                          <ChevronDown
+                            className={`h-4 w-4 text-muted-foreground transition-transform ${
+                              isExpanded ? "rotate-180" : ""
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {isExpanded && <OrderTrackingPanel order={o} />}
 
                       {/* 3-Day Exchange Status / Action Bar */}
                       {(exchange || o.fulfillment_status === "delivered") && (
@@ -481,6 +554,170 @@ function AccountPage() {
             qc.invalidateQueries({ queryKey: ["my-exchanges", user?.id] });
           }}
         />
+      )}
+    </div>
+  );
+}
+
+const TRACKING_STEPS = [
+  { key: "processing", label: "Order Placed" },
+  { key: "printed", label: "Printed & Packed" },
+  { key: "shipped", label: "Shipped" },
+  { key: "delivered", label: "Delivered" },
+] as const;
+
+function OrderTrackingPanel({ order }: { order: any }) {
+  const status = String(order.fulfillment_status || "processing");
+  const isCancelled = status === "cancelled";
+  const currentIdx = TRACKING_STEPS.findIndex((s) => s.key === status);
+  const activeStepIdx = currentIdx === -1 ? 0 : currentIdx;
+  const shipping = (order.shipping_details ?? {}) as Record<string, string>;
+  const items = (order.order_items ?? []) as any[];
+
+  return (
+    <div className="pt-4 border-t border-border/80 space-y-4">
+      {/* Fulfillment Stepper */}
+      {isCancelled ? (
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive">
+          This order was cancelled. If you were charged, reach out to support@weekdayzz.in with Order #{order.id.slice(0, 8).toUpperCase()}.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-bold uppercase tracking-wider text-muted-foreground">Order Progress</span>
+            <span className="font-semibold text-emerald-700">
+              {status === "delivered"
+                ? `Delivered${order.delivered_at ? ` on ${new Date(order.delivered_at).toLocaleDateString("en-IN")}` : ""}`
+                : formatEstimatedDeliveryDate(order.estimated_delivery_date)}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-2 pt-1">
+            {TRACKING_STEPS.map((step, idx) => {
+              const reached = idx <= activeStepIdx;
+              return (
+                <div key={step.key} className="space-y-1.5">
+                  <div
+                    className={`h-1.5 rounded-full transition-colors ${
+                      reached ? "bg-foreground" : "bg-secondary"
+                    }`}
+                  />
+                  <p
+                    className={`text-[10px] uppercase tracking-wider font-bold leading-tight ${
+                      reached ? "text-foreground" : "text-muted-foreground"
+                    }`}
+                  >
+                    {step.label}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* DTDC Tracking Box */}
+      <div className="rounded-lg border border-border bg-secondary/30 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex items-start gap-2.5">
+          <Truck className="h-4 w-4 text-foreground shrink-0 mt-0.5" />
+          <div>
+            {order.tracking_number ? (
+              <>
+                <p className="font-bold text-foreground">
+                  DTDC Consignment: <span className="font-mono">{order.tracking_number}</span>
+                </p>
+                <p className="text-muted-foreground text-[11px] mt-0.5">
+                  Dispatched via DTDC Express. Click Track Live to view courier checkpoints.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-bold text-foreground">
+                  {status === "delivered"
+                    ? "Order Delivered"
+                    : status === "printed"
+                    ? "Printed & Getting Packed"
+                    : "Preparing Your Order"}
+                </p>
+                <p className="text-muted-foreground text-[11px] mt-0.5">
+                  Your DTDC tracking number will appear here and be emailed to you once dispatched (usually 24–48 hrs).
+                </p>
+              </>
+            )}
+          </div>
+        </div>
+        {order.tracking_number && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(order.tracking_number);
+                toast.success("Tracking ID copied");
+              }}
+              className="inline-flex items-center gap-1 border border-border bg-background px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider hover:border-foreground"
+            >
+              <Copy className="h-3 w-3" /> Copy
+            </button>
+            <a
+              href={getDtdcTrackingUrl(order.tracking_number)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 bg-foreground text-background px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider hover:opacity-90"
+            >
+              Track Live <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        )}
+      </div>
+
+      {/* Items in Order */}
+      {items.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Items Ordered</p>
+          <ul className="divide-y divide-border border border-border rounded-lg bg-background/50">
+            {items.map((it) => (
+              <li key={it.id} className="p-2.5 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  {it.image_snapshot && (
+                    <img
+                      src={it.image_snapshot}
+                      alt={it.title_snapshot}
+                      className="h-10 w-9 object-cover rounded border border-border shrink-0"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    {it.product_slug ? (
+                      <Link
+                        to="/product/$slug"
+                        params={{ slug: it.product_slug }}
+                        className="font-semibold hover:underline line-clamp-1"
+                      >
+                        {it.title_snapshot}
+                      </Link>
+                    ) : (
+                      <p className="font-semibold line-clamp-1">{it.title_snapshot}</p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      Size {it.size}
+                      {it.color ? ` · ${it.color}` : ""} · Qty {it.quantity}
+                    </p>
+                  </div>
+                </div>
+                <span className="font-semibold shrink-0">{formatPrice(it.unit_price_cents * it.quantity)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Shipping Address */}
+      {shipping.line1 && (
+        <div className="flex items-start gap-2 text-[11px] text-muted-foreground">
+          <MapPin className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+          <span>
+            Delivering to <strong className="text-foreground">{shipping.full_name}</strong>: {shipping.line1}
+            {shipping.line2 ? `, ${shipping.line2}` : ""}, {shipping.city}, {shipping.state} {shipping.postal_code}
+          </span>
+        </div>
       )}
     </div>
   );

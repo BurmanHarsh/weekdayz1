@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -54,6 +55,7 @@ function Checkout() {
   const { items, clear } = useCart();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const qc = useQueryClient();
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -93,6 +95,19 @@ function Checkout() {
   const checkServiceabilityFn = useServerFn(checkAddressServiceability);
   const [checkingServiceability, setCheckingServiceability] = useState(false);
   const [locating, setLocating] = useState(false);
+
+  useEffect(() => {
+    if (!loading) return;
+    const handleFocus = () => {
+      // Safety guard for iOS: Reset loading state if tab regains focus after app switch
+      const timer = setTimeout(() => {
+        setLoading(false);
+      }, 2000);
+      return () => clearTimeout(timer);
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [loading]);
 
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
@@ -250,19 +265,6 @@ function Checkout() {
     );
   }
 
-  useEffect(() => {
-    if (!loading) return;
-    const handleFocus = () => {
-      // Safety guard for iOS: Reset loading state if tab regains focus after app switch
-      const timer = setTimeout(() => {
-        setLoading(false);
-      }, 2000);
-      return () => clearTimeout(timer);
-    };
-    window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
-  }, [loading]);
-
   const loadRazorpayScript = () => {
     return new Promise((resolve) => {
       if (typeof window !== "undefined" && (window as any).Razorpay) {
@@ -337,8 +339,9 @@ function Checkout() {
               },
             });
             clear();
-            toast.success("Payment successful!");
-            navigate({ to: "/account", search: { order: id } as never });
+            await qc.invalidateQueries({ queryKey: ["my-orders"] });
+            toast.success("Payment successful! Track your order below.");
+            navigate({ to: "/account", search: { tab: "orders", order: id } });
           } catch (e) {
             toast.error(e instanceof Error ? e.message : "Order failed");
           } finally {

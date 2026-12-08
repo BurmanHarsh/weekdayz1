@@ -195,13 +195,13 @@ export const myOrders = createServerFn({ method: "GET" })
     let data: any[] | null = null;
     const withDelivered = await (context.supabase as any)
       .from("orders")
-      .select("id, total_cents, payment_status, fulfillment_status, created_at, delivered_at, tracking_number, estimated_delivery_date, order_items(id, product_id, title_snapshot, image_snapshot, quantity, size, color, unit_price_cents)")
+      .select("id, total_cents, payment_status, fulfillment_status, created_at, delivered_at, tracking_number, estimated_delivery_date, shipping_details, order_items(id, product_id, title_snapshot, image_snapshot, quantity, size, color, unit_price_cents)")
       .order("created_at", { ascending: false });
 
     if (withDelivered.error) {
       const legacy = await context.supabase
         .from("orders")
-        .select("id, total_cents, payment_status, fulfillment_status, created_at, tracking_number, estimated_delivery_date, order_items(id, product_id, title_snapshot, image_snapshot, quantity, size, color, unit_price_cents)")
+        .select("id, total_cents, payment_status, fulfillment_status, created_at, tracking_number, estimated_delivery_date, shipping_details, order_items(id, product_id, title_snapshot, image_snapshot, quantity, size, color, unit_price_cents)")
         .order("created_at", { ascending: false });
       if (legacy.error) throw new Error(legacy.error.message);
       data = legacy.data ?? [];
