@@ -42,13 +42,29 @@ export function formatEstimatedDeliveryDate(etdString: string | null): string {
   return `Arrives by ${dayName}, ${day}${suffix} ${monthName}`;
 }
 
+export const SHIPPING_TIER1_THRESHOLD_CENTS = 79900; // ₹799
+export const SHIPPING_FREE_THRESHOLD_CENTS = 89900; // ₹899
+export const SHIPPING_BELOW_799_CENTS = 12000; // ₹120
+export const SHIPPING_799_TO_898_CENTS = 8000; // ₹80
+export const SHIPPING_INTERNATIONAL_CENTS = 99900; // ₹999
+
 /**
- * Flat-rate DTDC shipping cost.
- * Domestic (India): ₹99 flat | International: ₹999
+ * Tiered DTDC shipping cost.
+ * Domestic (India):
+ * - Below ₹799: ₹120
+ * - ₹799 to ₹898: ₹80
+ * - ₹899 & above: FREE (₹0)
+ * International: ₹999
  */
-export function calculateShippingCost(address: ShippingAddress): number {
+export function calculateShippingCost(
+  address: Pick<ShippingAddress, "country">,
+  subtotalCents = 0,
+): number {
   const country = address.country?.toUpperCase() || "IN";
-  return country === "IN" ? 9900 : 99900;
+  if (country !== "IN") return SHIPPING_INTERNATIONAL_CENTS;
+  if (subtotalCents >= SHIPPING_FREE_THRESHOLD_CENTS) return 0;
+  if (subtotalCents >= SHIPPING_TIER1_THRESHOLD_CENTS) return SHIPPING_799_TO_898_CENTS;
+  return SHIPPING_BELOW_799_CENTS;
 }
 
 /**
@@ -73,6 +89,7 @@ export const getLiveShippingDetails = createServerFn({ method: "POST" })
     z
       .object({
         address: z.any(),
+        subtotal_cents: z.number().int().nonnegative().optional().default(0),
         items: z.array(
           z.object({
             product_id: z.string().uuid().nullable().optional(),
@@ -87,7 +104,7 @@ export const getLiveShippingDetails = createServerFn({ method: "POST" })
     const isDomestic = (address.country?.toUpperCase() || "IN") === "IN";
     const destPincode = address.postal_code;
 
-    const finalCostCents = isDomestic ? 9900 : 99900;
+    const finalCostCents = calculateShippingCost(address, data.subtotal_cents ?? 0);
 
     // Estimate delivery date based on zone distance
     const deliveryDays = isDomestic ? estimateDeliveryDays(destPincode) : 14;

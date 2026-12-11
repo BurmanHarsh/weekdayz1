@@ -9,6 +9,13 @@ import { checkRateLimit } from "./rate-limiter";
 import { sanitizeInput } from "./security";
 import { invalidateServerCache } from "./server-cache";
 import { getUserDeliveredDatesMap } from "./exchanges.functions";
+import { lookupAndValidatePromo } from "./promos.functions";
+import { calculateShippingCost } from "./shipping";
+import {
+  computeFirstOrderDiscount,
+  computeLoyaltyProgress,
+  LOYALTY_PROMO_CODE,
+} from "./loyalty";
 
 const OrderItemSchema = z.object({
   product_id: z.string().uuid().nullable().optional(),
@@ -36,10 +43,16 @@ const ShippingDetailsSchema = z.object({
 const PlaceOrderSchema = z.object({
   items: z.array(OrderItemSchema).min(1).max(50),
   total_cents: z.number().int().nonnegative().max(100000000),
+  promo_code: z.string().max(64).optional(),
   shipping_details: ShippingDetailsSchema.passthrough(),
   razorpay_order_id: z.string().min(5).max(100),
   razorpay_payment_id: z.string().min(5).max(100),
   razorpay_signature: z.string().min(10).max(255),
+});
+
+const PlaceFreeLoyaltyOrderSchema = z.object({
+  items: z.array(OrderItemSchema).min(1).max(50),
+  shipping_details: ShippingDetailsSchema.passthrough(),
 });
 
 export async function internalPlaceOrder(supabase: any, userId: string, data: any) {
@@ -167,26 +180,166 @@ export const placeOrder = createServerFn({ method: "POST" })
       throw new Error("Security Alert: Payment signature verification failed. Order placement aborted.");
     }
 
-    // 1b. Server-side validation of product prices against DB
+    // 1b. Server-side validation of product prices & promo discount against DB
     const dbProductIds = data.items.map((i) => i.product_id).filter(Boolean) as string[];
+    const priceMap = new Map<string, number>();
     if (dbProductIds.length > 0) {
       const { data: dbProds } = await supabase
         .from("products")
         .select("id, price_cents")
         .in("id", dbProductIds);
-      const priceMap = new Map((dbProds ?? []).map((p) => [p.id, p.price_cents]));
-
-      for (const item of data.items) {
-        if (item.product_id && priceMap.has(item.product_id)) {
-          const expectedPrice = priceMap.get(item.product_id)!;
-          if (item.unit_price_cents !== expectedPrice) {
-            throw new Error(`Security Alert: Price mismatch detected for product. Order rejected.`);
-          }
-        }
+      for (const p of dbProds ?? []) {
+        priceMap.set(p.id, p.price_cents);
       }
     }
 
-    return await internalPlaceOrder(supabase, userId, data);
+    let serverSubtotalCents = 0;
+    for (const item of data.items) {
+      if (item.product_id && priceMap.has(item.product_id)) {
+        const expectedPrice = priceMap.get(item.product_id)!;
+        if (item.unit_price_cents !== expectedPrice) {
+          throw new Error(`Security Alert: Price mismatch detected for product. Order rejected.`);
+        }
+        serverSubtotalCents += expectedPrice * item.quantity;
+      } else {
+        serverSubtotalCents += item.unit_price_cents * item.quantity;
+      }
+    }
+
+    let verifiedDiscountCents = 0;
+    let verifiedPromoCode: string | undefined;
+    let verifiedFirstOrderDiscountCents = 0;
+    if (data.promo_code) {
+      const promo = await lookupAndValidatePromo(data.promo_code, serverSubtotalCents, supabase);
+      verifiedDiscountCents = promo.discountCents;
+      verifiedPromoCode = promo.code;
+    }
+
+    const firstOrderDiscount = computeFirstOrderDiscount(serverSubtotalCents);
+    if (verifiedDiscountCents < firstOrderDiscount) {
+      const { data: userOrders } = await supabase
+        .from("orders")
+        .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
+        .eq("user_id", userId);
+      if (computeLoyaltyProgress(userOrders ?? []).isFirstOrder) {
+        verifiedDiscountCents = firstOrderDiscount;
+        verifiedFirstOrderDiscountCents = firstOrderDiscount;
+        verifiedPromoCode = undefined;
+      }
+    }
+
+    const expectedShippingCents = calculateShippingCost(
+      { country: data.shipping_details.country || "IN" },
+      serverSubtotalCents,
+    );
+    const minimumAllowedCents = Math.max(
+      100,
+      serverSubtotalCents - verifiedDiscountCents + expectedShippingCents,
+    );
+    if (data.total_cents < minimumAllowedCents) {
+      throw new Error(
+        "Security Alert: Order total does not match verified item prices, shipping, and promo discount.",
+      );
+    }
+
+    const enrichedPayload = {
+      ...data,
+      shipping_details: {
+        ...data.shipping_details,
+        shipping_cents: expectedShippingCents,
+        ...(verifiedPromoCode
+          ? {
+              promo_code: verifiedPromoCode,
+              discount_cents: verifiedDiscountCents,
+            }
+          : {}),
+        ...(verifiedFirstOrderDiscountCents > 0
+          ? {
+              first_order_discount_cents: verifiedFirstOrderDiscountCents,
+              discount_cents: verifiedFirstOrderDiscountCents,
+            }
+          : {}),
+      },
+    };
+
+    return await internalPlaceOrder(supabase, userId, enrichedPayload);
+  });
+
+export const getMyLoyaltyStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { data, error } = await context.supabase
+      .from("orders")
+      .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
+      .eq("user_id", context.userId);
+    if (error) throw new Error(error.message);
+    return computeLoyaltyProgress(data ?? []);
+  });
+
+export const placeFreeLoyaltyOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((data) => PlaceFreeLoyaltyOrderSchema.parse(data))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+
+    checkRateLimit(
+      `place_free_order_${userId}`,
+      10,
+      60 * 1000,
+      "Too many requests. Please wait a moment before trying again.",
+    );
+
+    const { data: userOrders, error: ordersErr } = await supabase
+      .from("orders")
+      .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
+      .eq("user_id", userId);
+    if (ordersErr) throw new Error(ordersErr.message);
+
+    const progress = computeLoyaltyProgress(userOrders ?? []);
+    if (!progress.eligibleForFreeOrder) {
+      throw new Error(
+        `Complete ${progress.ordersNeeded} more ${progress.ordersNeeded === 1 ? "order" : "orders"} to unlock your free 6th order.`,
+      );
+    }
+
+    const dbProductIds = data.items.map((i) => i.product_id).filter(Boolean) as string[];
+    const priceMap = new Map<string, number>();
+    if (dbProductIds.length > 0) {
+      const { data: dbProds } = await supabase
+        .from("products")
+        .select("id, price_cents")
+        .in("id", dbProductIds);
+      for (const p of dbProds ?? []) {
+        priceMap.set(p.id, p.price_cents);
+      }
+    }
+
+    let serverSubtotalCents = 0;
+    for (const item of data.items) {
+      if (item.product_id && priceMap.has(item.product_id)) {
+        const expectedPrice = priceMap.get(item.product_id)!;
+        if (item.unit_price_cents !== expectedPrice) {
+          throw new Error("Security Alert: Price mismatch detected for product. Order rejected.");
+        }
+        serverSubtotalCents += expectedPrice * item.quantity;
+      } else {
+        serverSubtotalCents += item.unit_price_cents * item.quantity;
+      }
+    }
+
+    const freeOrderPayload = {
+      ...data,
+      total_cents: 0,
+      shipping_details: {
+        ...data.shipping_details,
+        loyalty_reward: LOYALTY_PROMO_CODE,
+        promo_code: LOYALTY_PROMO_CODE,
+        discount_cents: serverSubtotalCents,
+        shipping_cents: 0,
+      },
+    };
+
+    return await internalPlaceOrder(supabase, userId, freeOrderPayload);
   });
 
 export const myOrders = createServerFn({ method: "GET" })

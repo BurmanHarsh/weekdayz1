@@ -21,8 +21,10 @@ function ShippingPolicyPage() {
           <h2 className="text-lg font-bold uppercase tracking-wider mb-3">1. Shipping Charges & Payment</h2>
           <p>
             • <strong className="text-foreground">Payment Method:</strong> 100% Prepaid only via UPI, Cards, and NetBanking. Cash on Delivery (COD) is not accepted.<br />
-            • <strong className="text-foreground">Free Shipping:</strong> On all orders of ₹2,000 or above.<br />
-            • <strong className="text-foreground">Standard Delivery:</strong> Flat ₹99 for orders under ₹2,000.
+            • <strong className="text-foreground">Orders ₹899 &amp; Above:</strong> FREE shipping across India.<br />
+
+            • <strong className="text-foreground">Orders Below ₹799:</strong> ₹120 shipping across India.<br />
+            • <strong className="text-foreground">Loyalty Reward:</strong> Complete 5 orders and your 6th order is free!
           </p>
         </section>
 

@@ -1,8 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Trash2, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useCart, cartSubtotal } from "@/lib/cart-store";
+import { computePromoDiscount } from "@/lib/promos.functions";
+import { calculateShippingCost, SHIPPING_FREE_THRESHOLD_CENTS } from "@/lib/shipping";
+import { LOYALTY_PROMO_CODE } from "@/lib/loyalty";
 import { formatPrice } from "@/lib/format";
 import { StorePoliciesNotice } from "@/components/shop/StorePoliciesNotice";
+import { PromoCodeBox } from "@/components/shop/PromoCodeBox";
 
 export const Route = createFileRoute("/cart")({
   head: () => ({
@@ -15,8 +19,15 @@ export const Route = createFileRoute("/cart")({
 });
 
 function CartPage() {
-  const { items, removeItem, updateQty } = useCart();
+  const { items, removeItem, updateQty, appliedPromo } = useCart();
   const subtotal = cartSubtotal(items);
+  const isLoyaltyFree = appliedPromo?.code === LOYALTY_PROMO_CODE;
+  const discountCents = computePromoDiscount(subtotal, appliedPromo);
+  const shippingCost = isLoyaltyFree
+    ? 0
+    : calculateShippingCost({ country: "IN" }, subtotal);
+  const finalTotal = Math.max(0, subtotal - discountCents + shippingCost);
+  const amountForFreeShip = Math.max(0, SHIPPING_FREE_THRESHOLD_CENTS - subtotal);
 
   if (items.length === 0) {
     return (
@@ -77,8 +88,39 @@ function CartPage() {
 
         <aside className="bg-card border border-border p-6 h-fit lg:sticky lg:top-24 space-y-4">
           <h2 className="text-xs uppercase tracking-widest text-muted-foreground">Summary</h2>
-          <div className="flex justify-between text-sm"><span>Subtotal</span><span className="font-semibold">{formatPrice(subtotal)}</span></div>
-          <p className="text-xs text-muted-foreground">Shipping calculated at checkout. 100% Prepaid only (No COD).</p>
+          <PromoCodeBox subtotalCents={subtotal} />
+          <div className="space-y-2 border-t border-border pt-3">
+            <div className="flex justify-between text-sm"><span>Subtotal</span><span className="font-semibold">{formatPrice(subtotal)}</span></div>
+            {discountCents > 0 && appliedPromo && (
+              <div className="flex justify-between text-sm text-emerald-700 font-semibold">
+                <span>Promo ({appliedPromo.code})</span>
+                <span>-{formatPrice(discountCents)}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-sm">
+              <span>Shipping</span>
+              <span className="font-semibold">
+                {shippingCost === 0 ? (
+                  <span className="text-emerald-700">FREE</span>
+                ) : (
+                  formatPrice(shippingCost)
+                )}
+              </span>
+            </div>
+            <div className="flex justify-between text-base font-bold border-t border-border pt-2">
+              <span>Estimated Total</span>
+              <span>{formatPrice(finalTotal)}</span>
+            </div>
+          </div>
+          {!isLoyaltyFree && amountForFreeShip > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              Add <strong>{formatPrice(amountForFreeShip)}</strong> more for <strong>FREE shipping</strong> (₹80 on ₹799–₹898, ₹120 below ₹799).
+            </p>
+          ) : (
+            <p className="text-xs text-emerald-700 font-medium">
+              Unlocked FREE shipping!
+            </p>
+          )}
           <Link to="/checkout" className="block w-full text-center bg-accent text-accent-foreground py-4 text-sm uppercase tracking-widest font-semibold hover:bg-accent/90 transition-colors">
             Proceed to Checkout
           </Link>

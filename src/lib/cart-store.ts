@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { AppliedPromo } from "./promos.functions";
 
 export type CartItem = {
   key: string; // unique per (product+size+color) or (design+size+color)
@@ -17,11 +18,13 @@ export type CartItem = {
 interface CartState {
   items: CartItem[];
   drawerOpen: boolean;
+  appliedPromo: AppliedPromo | null;
   addItem: (item: Omit<CartItem, "quantity" | "key"> & { quantity?: number }) => void;
   updateItem: (key: string, updated: Partial<CartItem>) => void;
   removeItem: (key: string) => void;
   updateQty: (key: string, qty: number) => void;
   syncItemPrices: (products: Array<{ id: string; price_cents: number }>) => void;
+  setAppliedPromo: (promo: AppliedPromo | null) => void;
   clear: () => void;
   setDrawerOpen: (open: boolean) => void;
 }
@@ -35,7 +38,9 @@ export const useCart = create<CartState>()(
     (set) => ({
       items: [],
       drawerOpen: false,
+      appliedPromo: null,
       setDrawerOpen: (open) => set({ drawerOpen: open }),
+      setAppliedPromo: (promo) => set({ appliedPromo: promo }),
       addItem: (item) =>
         set((state) => {
           const key = makeKey(item);
@@ -78,7 +83,7 @@ export const useCart = create<CartState>()(
             }),
           };
         }),
-      clear: () => set({ items: [] }),
+      clear: () => set({ items: [], appliedPromo: null }),
     }),
     { name: "weekdayz-cart" },
   ),

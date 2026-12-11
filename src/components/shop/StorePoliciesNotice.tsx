@@ -11,8 +11,8 @@ export const STORE_POLICIES = [
   {
     category: "Payment",
     icon: CreditCard,
-    standard: "Secure Prepaid Checkout",
-    custom: "Secure Prepaid Checkout",
+    standard: "Encrypted Online Checkout",
+    custom: "Encrypted Online Checkout",
     highlight: true,
   },
   {
@@ -47,7 +47,7 @@ export function StorePoliciesNotice({ className, variant = "table" }: StorePolic
           <span>3-Day Exchange Policy</span>
         </div>
         <p className="text-muted-foreground text-[11px] leading-relaxed">
-          <strong>Secure Prepaid Checkout</strong> • <strong>3-Day Exchange Policy:</strong> Request an exchange within 3 days of delivery from Your Account (no direct returns).
+          Request an exchange within 3 days of delivery from Your Account (no direct returns).
         </p>
       </div>
     );

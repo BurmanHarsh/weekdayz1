@@ -20,6 +20,8 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { CartDrawer } from "@/components/layout/CartDrawer";
+import { MaintenanceScreen } from "@/components/site/MaintenanceScreen";
+import { isMaintenanceMode } from "@/lib/maintenance";
 import { AuthProvider } from "@/hooks/use-auth";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -122,18 +124,24 @@ function RootComponent() {
   const router = useRouter();
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const params = useParams({ strict: false });
+  const maintenance = isMaintenanceMode();
   const analyticsRoute =
     computeRoute(pathname, params as Record<string, string | string[]>) ?? pathname;
   const isAuthPage = pathname.startsWith('/auth');
 
   useEffect(() => {
+    if (maintenance) return;
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event !== "SIGNED_IN" && event !== "SIGNED_OUT" && event !== "USER_UPDATED") return;
       router.invalidate();
       if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
     });
     return () => sub.subscription.unsubscribe();
-  }, [router, queryClient]);
+  }, [router, queryClient, maintenance]);
+
+  if (maintenance) {
+    return <MaintenanceScreen />;
+  }
 
   return (
     <QueryClientProvider client={queryClient}>

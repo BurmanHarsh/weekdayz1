@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -14,16 +14,32 @@ import {
   Lock,
   Smartphone,
   ArrowLeft,
+  Gift,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { useCart, cartSubtotal } from "@/lib/cart-store";
 import { useAuth } from "@/hooks/use-auth";
 import { formatPrice } from "@/lib/format";
-import { calculateShippingCost, checkAddressServiceability } from "@/lib/shipping";
-import { placeOrder } from "@/lib/orders.functions";
+import {
+  calculateShippingCost,
+  checkAddressServiceability,
+  SHIPPING_FREE_THRESHOLD_CENTS,
+} from "@/lib/shipping";
+import {
+  getMyLoyaltyStatus,
+  placeFreeLoyaltyOrder,
+  placeOrder,
+} from "@/lib/orders.functions";
 import { createRazorpayOrder, getPaymentConfig } from "@/lib/razorpay.functions";
+import { computePromoDiscount } from "@/lib/promos.functions";
+import {
+  computeFirstOrderDiscount,
+  FIRST_ORDER_DISCOUNT_PERCENT,
+  LOYALTY_PROMO_CODE,
+} from "@/lib/loyalty";
 import { StorePoliciesNotice } from "@/components/shop/StorePoliciesNotice";
+import { PromoCodeBox } from "@/components/shop/PromoCodeBox";
 
 const ShippingSchema = z.object({
   full_name: z.string().min(2, "Required"),
@@ -45,14 +61,14 @@ export const Route = createFileRoute("/checkout")({
   head: () => ({
     meta: [
       { title: "Checkout — Weekdayzz" },
-      { name: "description", content: "Secure checkout. Free shipping above ₹2,000." },
+      { name: "description", content: "Secure checkout. Free shipping ₹899+, ₹80 for ₹799–₹898, ₹120 below ₹799." },
     ],
   }),
   component: Checkout,
 });
 
 function Checkout() {
-  const { items, clear } = useCart();
+  const { items, clear, appliedPromo } = useCart();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -65,11 +81,21 @@ function Checkout() {
   }, [user, authLoading, navigate]);
 
   const placeOrderFn = useServerFn(placeOrder);
+  const placeFreeLoyaltyOrderFn = useServerFn(placeFreeLoyaltyOrder);
+  const getLoyaltyFn = useServerFn(getMyLoyaltyStatus);
   const createRazorpayOrderFn = useServerFn(createRazorpayOrder);
   const getPaymentConfigFn = useServerFn(getPaymentConfig);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [shipping, setShipping] = useState<Shipping | null>(null);
   const [loading, setLoading] = useState(false);
+  const [claimFreeSixthOrder, setClaimFreeSixthOrder] = useState(false);
+
+  const { data: loyaltyStatus } = useQuery({
+    queryKey: ["my-loyalty", user?.id],
+    queryFn: () => getLoyaltyFn(),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+  });
 
   // Preload Razorpay SDK as soon as user reaches step 2 (order review),
   // so the script is already cached when they click Pay
@@ -83,9 +109,37 @@ function Checkout() {
   }, [step]);
 
   const subtotal = cartSubtotal(items);
-  const shippingCost = shipping ? calculateShippingCost(shipping) : 9900;
-  const freeShip = true;
-  const total = subtotal + (freeShip ? 0 : shippingCost);
+  const isFreeSixthOrder = Boolean(
+    loyaltyStatus?.eligibleForFreeOrder &&
+      (claimFreeSixthOrder || appliedPromo?.code === LOYALTY_PROMO_CODE),
+  );
+  const rawShippingCost = calculateShippingCost(
+    { country: shipping?.country || "IN" },
+    subtotal,
+  );
+  const shippingCost = isFreeSixthOrder ? 0 : rawShippingCost;
+  const promoDiscountCents = isFreeSixthOrder
+    ? 0
+    : computePromoDiscount(subtotal, appliedPromo);
+  const firstOrderDiscountCents =
+    !isFreeSixthOrder && loyaltyStatus?.isFirstOrder
+      ? computeFirstOrderDiscount(subtotal)
+      : 0;
+  const isFirstOrderDiscountApplied =
+    !isFreeSixthOrder && firstOrderDiscountCents > promoDiscountCents;
+  const discountCents = isFreeSixthOrder
+    ? subtotal
+    : isFirstOrderDiscountApplied
+      ? firstOrderDiscountCents
+      : promoDiscountCents;
+  const activePromoCode =
+    !isFreeSixthOrder && !isFirstOrderDiscountApplied && discountCents > 0 && appliedPromo
+      ? appliedPromo.code
+      : undefined;
+  const freeShip = shippingCost === 0;
+  const total = isFreeSixthOrder
+    ? 0
+    : Math.max(100, subtotal - discountCents + shippingCost);
 
   const form = useForm<Shipping>({
     resolver: zodResolver(ShippingSchema),
@@ -280,7 +334,7 @@ function Checkout() {
     });
   };
 
-  async function pay(preferredMethod?: "upi" | "card" | "netbanking") {
+  async function claimAndPlaceFreeOrder() {
     if (!user) {
       toast.error("Sign in to complete your order");
       navigate({ to: "/auth" });
@@ -288,12 +342,63 @@ function Checkout() {
     }
     if (!shipping) return;
     setLoading(true);
+    try {
+      const { id } = await placeFreeLoyaltyOrderFn({
+        data: {
+          items: items.map((i) => ({
+            product_id: i.product_id ?? null,
+            custom_design_id: i.custom_design_id ?? null,
+            quantity: i.quantity,
+            size: i.size,
+            color: i.color ?? null,
+            unit_price_cents: i.unit_price_cents,
+            title_snapshot: i.title,
+            image_snapshot: i.image,
+          })),
+          shipping_details: shipping,
+        },
+      });
+      clear();
+      await qc.invalidateQueries({ queryKey: ["my-orders"] });
+      await qc.invalidateQueries({ queryKey: ["my-loyalty"] });
+      toast.success("Free 6th order placed! Track your order below.");
+      navigate({ to: "/account", search: { tab: "orders", order: id } });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to place free order");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function pay(preferredMethod?: "upi" | "card" | "netbanking") {
+    if (!user) {
+      toast.error("Sign in to complete your order");
+      navigate({ to: "/auth" });
+      return;
+    }
+    if (!shipping) return;
+    if (isFreeSixthOrder) {
+      await claimAndPlaceFreeOrder();
+      return;
+    }
+    setLoading(true);
 
     try {
       // Run all three in parallel: load SDK + create order + fetch key_id
       const [isLoaded, order, { keyId: razorpayKey }] = await Promise.all([
         loadRazorpayScript(),
-        createRazorpayOrderFn({ data: { amount_cents: total } }),
+        createRazorpayOrderFn({
+          data: {
+            amount_cents: total,
+            promo_code: activePromoCode,
+            shipping_country: shipping.country || "IN",
+            items: items.map((i) => ({
+              product_id: i.product_id ?? null,
+              quantity: i.quantity,
+              unit_price_cents: i.unit_price_cents,
+            })),
+          },
+        }),
         getPaymentConfigFn(),
       ]);
 
@@ -332,6 +437,7 @@ function Checkout() {
                   image_snapshot: i.image,
                 })),
                 total_cents: total,
+                promo_code: activePromoCode,
                 shipping_details: shipping,
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
@@ -340,6 +446,7 @@ function Checkout() {
             });
             clear();
             await qc.invalidateQueries({ queryKey: ["my-orders"] });
+            await qc.invalidateQueries({ queryKey: ["my-loyalty"] });
             toast.success("Payment successful! Track your order below.");
             navigate({ to: "/account", search: { tab: "orders", order: id } });
           } catch (e) {
@@ -708,63 +815,96 @@ function Checkout() {
               {/* Official Store Policies Table */}
               <StorePoliciesNotice />
 
-              <div className="bg-card border border-border p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-border pb-4">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-5 w-5 text-accent" />
+              {loyaltyStatus?.eligibleForFreeOrder && (
+                <div className="border-2 border-foreground bg-foreground text-background p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <Gift className="h-5 w-5 shrink-0 mt-0.5" />
                     <div>
-                      <h3 className="text-sm font-semibold uppercase tracking-wider">
-                        Razorpay Secure Checkout
-                      </h3>
-                      <p className="text-xs text-muted-foreground">100% Prepaid Only · Encrypted & Safe Payment</p>
+                      <p className="text-xs font-black uppercase tracking-widest">
+                        5 Orders Completed — 6th Order Free!
+                      </p>
+                      <p className="text-xs opacity-80 mt-0.5">
+                        {isFreeSixthOrder
+                          ? "Reward applied! Your 6th order (including shipping) is ₹0."
+                          : "Claim your loyalty reward to get this entire order free."}
+                      </p>
                     </div>
                   </div>
-                  <Lock className="h-4 w-4 text-muted-foreground" />
-                </div>
-
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Select your preferred payment method to launch{" "}
-                  <strong className="text-foreground">Razorpay</strong> directly for{" "}
-                  <strong className="text-foreground">Pay {formatPrice(total)}</strong>:
-                </p>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
                   <button
                     type="button"
-                    onClick={() => pay("upi")}
-                    disabled={loading}
-                    className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50"
+                    onClick={() => setClaimFreeSixthOrder((v) => !v)}
+                    className="bg-background text-foreground px-4 py-2 text-xs font-bold uppercase tracking-widest hover:opacity-90"
                   >
-                    <Smartphone className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-semibold">UPI / QR</span>
-                    <span className="text-[10px] text-muted-foreground">GPay, PhonePe, Paytm</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => pay("card")}
-                    disabled={loading}
-                    className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50"
-                  >
-                    <CreditCard className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-semibold">Cards</span>
-                    <span className="text-[10px] text-muted-foreground">
-                      Visa, Mastercard, RuPay
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => pay("netbanking")}
-                    disabled={loading}
-                    className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50 col-span-2 sm:col-span-1"
-                  >
-                    <ShieldCheck className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
-                    <span className="text-xs font-semibold">NetBanking & Wallets</span>
-                    <span className="text-[10px] text-muted-foreground">All Major Banks</span>
+                    {isFreeSixthOrder ? "Applied ✓" : "Claim Free 6th Order"}
                   </button>
                 </div>
-              </div>
+              )}
+
+              {!isFreeSixthOrder ? (
+                <div className="bg-card border border-border p-6 space-y-4">
+                  <div className="flex items-center justify-between border-b border-border pb-4">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-5 w-5 text-accent" />
+                      <div>
+                        <h3 className="text-sm font-semibold uppercase tracking-wider">
+                          Razorpay Secure Checkout
+                        </h3>
+                        <p className="text-xs text-muted-foreground">100% Prepaid Only · Encrypted & Safe Payment</p>
+                      </div>
+                    </div>
+                    <Lock className="h-4 w-4 text-muted-foreground" />
+                  </div>
+
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Select your preferred payment method to launch{" "}
+                    <strong className="text-foreground">Razorpay</strong> directly for{" "}
+                    <strong className="text-foreground">Pay {formatPrice(total)}</strong>:
+                  </p>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => pay("upi")}
+                      disabled={loading}
+                      className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50"
+                    >
+                      <Smartphone className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
+                      <span className="text-xs font-semibold">UPI / QR</span>
+                      <span className="text-[10px] text-muted-foreground">GPay, PhonePe, Paytm</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => pay("card")}
+                      disabled={loading}
+                      className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50"
+                    >
+                      <CreditCard className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
+                      <span className="text-xs font-semibold">Cards</span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Visa, Mastercard, RuPay
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => pay("netbanking")}
+                      disabled={loading}
+                      className="border border-border bg-background hover:bg-muted hover:border-accent p-4 flex flex-col items-center justify-center gap-1.5 text-center transition-all group cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent disabled:opacity-50 col-span-2 sm:col-span-1"
+                    >
+                      <ShieldCheck className="h-5 w-5 text-accent group-hover:scale-110 transition-transform" />
+                      <span className="text-xs font-semibold">NetBanking & Wallets</span>
+                      <span className="text-[10px] text-muted-foreground">All Major Banks</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {!isFreeSixthOrder && (
+                <div className="border border-border bg-card p-4">
+                  <PromoCodeBox subtotalCents={subtotal} />
+                </div>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <button
@@ -783,6 +923,10 @@ function Checkout() {
                   {loading ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" /> Processing order...
+                    </>
+                  ) : isFreeSixthOrder ? (
+                    <>
+                      <Gift className="h-4 w-4" /> Place Free 6th Order (₹0)
                     </>
                   ) : (
                     <>Pay {formatPrice(total)} with Razorpay</>
@@ -804,16 +948,41 @@ function Checkout() {
 
         <aside className="bg-card border border-border p-6 h-fit lg:sticky lg:top-24 space-y-3 text-sm">
           <h3 className="text-xs uppercase tracking-widest text-muted-foreground">Order summary</h3>
-          <div className="flex justify-between">
+          {!isFreeSixthOrder && <PromoCodeBox subtotalCents={subtotal} />}
+          <div className="flex justify-between pt-2 border-t border-border">
             <span>Items</span>
             <span>{formatPrice(subtotal)}</span>
           </div>
+          {isFreeSixthOrder ? (
+            <div className="flex justify-between text-emerald-700 font-semibold">
+              <span>6th Order Free (Loyalty)</span>
+              <span>-{formatPrice(subtotal)}</span>
+            </div>
+          ) : isFirstOrderDiscountApplied ? (
+            <div className="flex justify-between text-emerald-700 font-semibold">
+              <span>1st Order Discount ({FIRST_ORDER_DISCOUNT_PERCENT}% OFF)</span>
+              <span>-{formatPrice(discountCents)}</span>
+            </div>
+          ) : (
+            discountCents > 0 &&
+            appliedPromo && (
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Promo ({appliedPromo.code})</span>
+                <span>-{formatPrice(discountCents)}</span>
+              </div>
+            )
+          )}
           <div className="flex justify-between">
             <span>Shipping</span>
             <span>
-              {freeShip ? <span className="text-accent">FREE</span> : formatPrice(shippingCost)}
+              {freeShip ? <span className="text-emerald-700 font-semibold">FREE</span> : formatPrice(shippingCost)}
             </span>
           </div>
+          {!isFreeSixthOrder && subtotal < SHIPPING_FREE_THRESHOLD_CENTS && (
+            <p className="text-[11px] text-muted-foreground">
+              Add {formatPrice(SHIPPING_FREE_THRESHOLD_CENTS - subtotal)} more for free shipping (₹80 on ₹799–₹898, ₹120 below ₹799).
+            </p>
+          )}
           <div className="border-t border-border pt-3 flex justify-between text-base font-semibold">
             <span>Total</span>
             <span>{formatPrice(total)}</span>

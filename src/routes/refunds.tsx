@@ -32,7 +32,7 @@ function RefundsPage() {
         <section className="bg-card border border-border p-6 rounded-xl space-y-2">
           <div className="flex items-center gap-2 text-accent font-bold uppercase tracking-wider text-xs">
             <PackageCheck className="h-4 w-4" />
-            <span>1. Payment — Secure Prepaid Checkout</span>
+            <span>1. Payment — Encrypted Online Checkout</span>
           </div>
           <p className="text-muted-foreground text-xs leading-relaxed">
             All orders on Weekdayzz are 100% prepaid at the time of checkout. We accept UPI (Google Pay, PhonePe, Paytm), Debit/Credit Cards (Visa, MasterCard, RuPay), NetBanking, and verified digital wallets via 256-bit encrypted Razorpay. Cash on Delivery (COD) is strictly not accepted for both standard and custom orders.

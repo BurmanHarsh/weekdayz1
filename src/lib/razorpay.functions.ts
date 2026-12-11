@@ -4,6 +4,9 @@ import { z } from "zod";
 import Razorpay from "razorpay";
 import crypto from "crypto";
 import { checkRateLimit } from "./rate-limiter";
+import { lookupAndValidatePromo } from "./promos.functions";
+import { calculateShippingCost } from "./shipping";
+import { computeFirstOrderDiscount, computeLoyaltyProgress } from "./loyalty";
 
 function getRazorpayInstance() {
   // Only read server-side env vars — never VITE_ prefixed vars which would leak into the client bundle
@@ -22,6 +25,8 @@ function getRazorpayInstance() {
 
 const CreateRazorpayOrderSchema = z.object({
   amount_cents: z.number().int().positive().max(100000000), // Max ₹10,00,000 safety boundary
+  promo_code: z.string().max(64).optional(),
+  shipping_country: z.string().max(100).optional().default("IN"),
   items: z
     .array(
       z.object({
@@ -62,25 +67,65 @@ export const createRazorpayOrder = createServerFn({ method: "POST" })
       "Too many payment initialization attempts. Please wait a minute before trying again."
     );
 
-    // 2. Server-side price validation if items are passed
+    // 2. Server-side price & promo validation if items are passed
     if (data.items && data.items.length > 0) {
       const dbProductIds = data.items.map((i) => i.product_id).filter(Boolean) as string[];
+      const priceMap = new Map<string, number>();
       if (dbProductIds.length > 0) {
         const { data: dbProds } = await context.supabase
           .from("products")
           .select("id, price_cents")
           .in("id", dbProductIds);
-        
-        const priceMap = new Map((dbProds ?? []).map((p) => [p.id, p.price_cents]));
 
-        for (const item of data.items) {
-          if (item.product_id && priceMap.has(item.product_id)) {
-            const expectedPrice = priceMap.get(item.product_id)!;
-            if (item.unit_price_cents !== expectedPrice) {
-              throw new Error("Security Alert: Product price discrepancy detected. Payment initialization rejected.");
-            }
-          }
+        for (const p of dbProds ?? []) {
+          priceMap.set(p.id, p.price_cents);
         }
+      }
+
+      let serverSubtotalCents = 0;
+      for (const item of data.items) {
+        if (item.product_id && priceMap.has(item.product_id)) {
+          const expectedPrice = priceMap.get(item.product_id)!;
+          if (item.unit_price_cents !== expectedPrice) {
+            throw new Error("Security Alert: Product price discrepancy detected. Payment initialization rejected.");
+          }
+          serverSubtotalCents += expectedPrice * item.quantity;
+        } else {
+          serverSubtotalCents += item.unit_price_cents * item.quantity;
+        }
+      }
+
+      let expectedDiscountCents = 0;
+      if (data.promo_code) {
+        const promo = await lookupAndValidatePromo(
+          data.promo_code,
+          serverSubtotalCents,
+          context.supabase,
+        );
+        expectedDiscountCents = promo.discountCents;
+      }
+
+      const firstOrderDiscount = computeFirstOrderDiscount(serverSubtotalCents);
+      if (expectedDiscountCents < firstOrderDiscount) {
+        const { data: userOrders } = await context.supabase
+          .from("orders")
+          .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
+          .eq("user_id", context.userId);
+        if (computeLoyaltyProgress(userOrders ?? []).isFirstOrder) {
+          expectedDiscountCents = firstOrderDiscount;
+        }
+      }
+
+      const expectedShippingCents = calculateShippingCost(
+        { country: data.shipping_country || "IN" },
+        serverSubtotalCents,
+      );
+      const minimumAllowedCents = Math.max(
+        100,
+        serverSubtotalCents - expectedDiscountCents + expectedShippingCents,
+      );
+      if (data.amount_cents < minimumAllowedCents) {
+        throw new Error("Security Alert: Payment amount does not match order total and shipping.");
       }
     }
 

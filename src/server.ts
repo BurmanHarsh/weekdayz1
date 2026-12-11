@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { isMaintenanceMode, renderMaintenancePage } from "./lib/maintenance";
 import { verifyWebhookSignature } from "./lib/razorpay.functions";
 import { internalPlaceOrder } from "./lib/orders.functions";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -138,11 +139,56 @@ async function normalizeCatastrophicSsrResponse(response: Response): Promise<Res
   });
 }
 
+const MAINTENANCE_PASSTHROUGH_PREFIXES = [
+  "/assets/",
+  "/products/",
+  "/models/",
+  "/_vercel/",
+];
+
+const MAINTENANCE_PASSTHROUGH_PATHS = new Set([
+  "/logo.png",
+  "/favicon.ico",
+  "/robots.txt",
+  "/sitemap.xml",
+]);
+
+function isMaintenanceAsset(pathname: string): boolean {
+  if (MAINTENANCE_PASSTHROUGH_PATHS.has(pathname)) return true;
+  return MAINTENANCE_PASSTHROUGH_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     const url = new URL(request.url);
     if (url.pathname === "/api/razorpay-webhook") {
       return await handleRazorpayWebhook(request);
+    }
+
+    if (isMaintenanceMode() && !isMaintenanceAsset(url.pathname)) {
+      if (url.pathname.startsWith("/_serverFn")) {
+        return await applySecurityHeaders(
+          new Response(JSON.stringify({ error: "Site is currently under maintenance." }), {
+            status: 503,
+            headers: {
+              "content-type": "application/json; charset=utf-8",
+              "retry-after": "3600",
+              "cache-control": "no-store",
+            },
+          }),
+        );
+      }
+
+      return await applySecurityHeaders(
+        new Response(renderMaintenancePage(), {
+          status: 503,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "retry-after": "3600",
+            "cache-control": "no-store",
+          },
+        }),
+      );
     }
 
     try {

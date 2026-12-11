@@ -6,18 +6,19 @@ interface LoyaltyStampCardProps {
 }
 
 const TOTAL_SLOTS = 6;
-const FREE_REWARD_SLOT = 6;
+const REQUIRED_PAID_ORDERS = 5;
 
 export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
   const [animatedStamps, setAnimatedStamps] = useState(0);
-  const filledSlots = Math.min(orderCount, TOTAL_SLOTS);
-  const isUnlocked = orderCount >= FREE_REWARD_SLOT;
+  const filledSlots = Math.min(REQUIRED_PAID_ORDERS, orderCount);
+  const isUnlocked = orderCount >= REQUIRED_PAID_ORDERS;
+  const visualTarget = isUnlocked ? TOTAL_SLOTS : filledSlots;
 
   // Animate stamps appearing one by one on mount
   useEffect(() => {
     let current = 0;
     const interval = setInterval(() => {
-      if (current >= filledSlots) {
+      if (current >= visualTarget) {
         clearInterval(interval);
         return;
       }
@@ -25,7 +26,7 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
       setAnimatedStamps(current);
     }, 180);
     return () => clearInterval(interval);
-  }, [filledSlots]);
+  }, [visualTarget]);
 
   return (
     <div
@@ -42,12 +43,12 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
           <h3 className="text-xl font-black tracking-tight">Stamp Card</h3>
           <p className="text-xs text-muted-foreground mt-0.5">
             {isUnlocked
-              ? "🎉 You've unlocked a Free T-Shirt!"
-              : `${TOTAL_SLOTS - filledSlots} more ${TOTAL_SLOTS - filledSlots === 1 ? "order" : "orders"} to unlock your free tee`}
+              ? "🎉 5 orders completed — your 6th order is FREE!"
+              : `${REQUIRED_PAID_ORDERS - filledSlots} more ${REQUIRED_PAID_ORDERS - filledSlots === 1 ? "order" : "orders"} to unlock your free 6th order`}
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <div className="text-2xl font-black">{filledSlots}/{TOTAL_SLOTS}</div>
+          <div className="text-2xl font-black">{filledSlots}/{REQUIRED_PAID_ORDERS}</div>
           <div className="text-[10px] uppercase tracking-widest text-muted-foreground">stamps</div>
         </div>
       </div>
@@ -56,7 +57,7 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
       <div className="h-1 bg-secondary rounded-full overflow-hidden mb-6">
         <div
           className="h-full bg-foreground rounded-full transition-all duration-700 ease-out"
-          style={{ width: `${(filledSlots / TOTAL_SLOTS) * 100}%` }}
+          style={{ width: `${(filledSlots / REQUIRED_PAID_ORDERS) * 100}%` }}
         />
       </div>
 
@@ -102,7 +103,7 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
                 <div className="flex flex-col items-center">
                   <Gift className="h-4 w-4 sm:h-5 sm:w-5 text-muted-foreground" />
                   <span className="text-[7px] font-bold uppercase tracking-wider text-muted-foreground mt-0.5 text-center leading-none">
-                    FREE<br />TEE
+                    FREE<br />6TH
                   </span>
                 </div>
               ) : (
@@ -119,7 +120,7 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
         <span>Complete 5 orders</span>
         <div className="flex items-center gap-1.5">
           <Gift className="h-3 w-3" />
-          <span>6th order = Free T-Shirt</span>
+          <span>6th order = Completely Free</span>
         </div>
       </div>
 
@@ -128,9 +129,9 @@ export function LoyaltyStampCard({ orderCount }: LoyaltyStampCardProps) {
         <div className="mt-5 flex items-center gap-3 bg-foreground text-background px-4 py-3">
           <Gift className="h-5 w-5 shrink-0" />
           <div>
-            <div className="text-xs font-black uppercase tracking-widest">Free T-Shirt Unlocked!</div>
-            <div className="text-[10px] font-medium opacity-70 mt-0.5">
-              Use code <span className="font-black">STAMP6FREE</span> at checkout to claim your free tee.
+            <div className="text-xs font-black uppercase tracking-widest">Free 6th Order Unlocked!</div>
+            <div className="text-[10px] font-medium opacity-80 mt-0.5">
+              Use code <span className="font-black">STAMP6FREE</span> or claim your reward directly at checkout.
             </div>
           </div>
         </div>

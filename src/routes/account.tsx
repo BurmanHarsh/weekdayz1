@@ -38,6 +38,7 @@ import { formatPrice } from "@/lib/format";
 import { useCart } from "@/lib/cart-store";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { LoyaltyStampCard } from "@/components/site/LoyaltyStampCard";
+import { computeLoyaltyProgress } from "@/lib/loyalty";
 
 type Tab = "orders" | "wishlist" | "designs";
 
@@ -143,6 +144,8 @@ function AccountPage() {
     enabled: Boolean(user),
   });
 
+  const loyalty = useMemo(() => computeLoyaltyProgress(orders ?? []), [orders]);
+
   const exchangeByOrderId = useMemo(() => {
     const map = new Map<string, ExchangeRequestRecord>();
     for (const ex of exchanges) {
@@ -238,7 +241,7 @@ function AccountPage() {
 
       {/* Loyalty Stamp Card */}
       <div className="mx-auto max-w-5xl px-4 sm:px-6 pt-8">
-        <LoyaltyStampCard orderCount={orders?.length ?? 0} />
+        <LoyaltyStampCard orderCount={loyalty.stampsFilled} />
       </div>
 
       {/* Tab Bar */}

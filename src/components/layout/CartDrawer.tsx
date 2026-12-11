@@ -3,13 +3,16 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { X, Trash2, Minus, Plus } from "lucide-react";
 import { useCart, cartSubtotal } from "@/lib/cart-store";
+import { computePromoDiscount } from "@/lib/promos.functions";
+import { PromoCodeBox } from "@/components/shop/PromoCodeBox";
 import { formatPrice } from "@/lib/format";
 import { getFallbackProducts } from "@/lib/fallback-data";
 
 export function CartDrawer() {
-  const { items, drawerOpen, setDrawerOpen, removeItem, updateQty, syncItemPrices } = useCart();
+  const { items, drawerOpen, setDrawerOpen, removeItem, updateQty, syncItemPrices, appliedPromo } = useCart();
   const navigate = useNavigate();
   const subtotal = cartSubtotal(items);
+  const discountCents = computePromoDiscount(subtotal, appliedPromo);
 
   useEffect(() => {
     if (drawerOpen) {
@@ -110,14 +113,21 @@ export function CartDrawer() {
             </div>
 
             {items.length > 0 && (
-              <div className="p-5 border-t border-border space-y-4">
+              <div className="p-5 border-t border-border space-y-3">
+                <PromoCodeBox subtotalCents={subtotal} />
                 <div className="flex justify-between text-sm">
                   <span className="text-muted-foreground">Subtotal</span>
                   <span className="font-semibold">{formatPrice(subtotal)}</span>
                 </div>
+                {discountCents > 0 && appliedPromo && (
+                  <div className="flex justify-between text-xs text-emerald-700 font-semibold">
+                    <span>Promo ({appliedPromo.code})</span>
+                    <span>-{formatPrice(discountCents)}</span>
+                  </div>
+                )}
                 <div className="bg-muted/40 border border-border/80 p-2.5 rounded-lg text-[10px] text-muted-foreground leading-relaxed">
                   <div className="font-bold text-foreground uppercase tracking-wider text-[10px] mb-0.5">
-                    Secure Prepaid • 3-Day Exchange Policy
+                    3-Day Exchange Policy
                   </div>
                   Request an exchange within 3 days of delivery from Your Account (no direct returns).
                 </div>
