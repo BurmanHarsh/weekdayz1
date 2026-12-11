@@ -76,6 +76,10 @@ export function PromoCodeBox({ subtotalCents }: { subtotalCents: number }) {
             {appliedPromo.minOrderValue.toLocaleString("en-IN")} minimum.
           </p>
         )}
+
+        <p className="text-[10px] text-muted-foreground">
+          Only one coupon can be applied at a time.
+        </p>
       </div>
     );
   }

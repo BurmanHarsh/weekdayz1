@@ -11,11 +11,7 @@ import { invalidateServerCache } from "./server-cache";
 import { getUserDeliveredDatesMap } from "./exchanges.functions";
 import { lookupAndValidatePromo } from "./promos.functions";
 import { calculateShippingCost } from "./shipping";
-import {
-  computeFirstOrderDiscount,
-  computeLoyaltyProgress,
-  LOYALTY_PROMO_CODE,
-} from "./loyalty";
+import { computeLoyaltyProgress, LOYALTY_PROMO_CODE } from "./loyalty";
 
 const OrderItemSchema = z.object({
   product_id: z.string().uuid().nullable().optional(),
@@ -208,24 +204,10 @@ export const placeOrder = createServerFn({ method: "POST" })
 
     let verifiedDiscountCents = 0;
     let verifiedPromoCode: string | undefined;
-    let verifiedFirstOrderDiscountCents = 0;
     if (data.promo_code) {
       const promo = await lookupAndValidatePromo(data.promo_code, serverSubtotalCents, supabase);
       verifiedDiscountCents = promo.discountCents;
       verifiedPromoCode = promo.code;
-    }
-
-    const firstOrderDiscount = computeFirstOrderDiscount(serverSubtotalCents);
-    if (verifiedDiscountCents < firstOrderDiscount) {
-      const { data: userOrders } = await supabase
-        .from("orders")
-        .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
-        .eq("user_id", userId);
-      if (computeLoyaltyProgress(userOrders ?? []).isFirstOrder) {
-        verifiedDiscountCents = firstOrderDiscount;
-        verifiedFirstOrderDiscountCents = firstOrderDiscount;
-        verifiedPromoCode = undefined;
-      }
     }
 
     const expectedShippingCents = calculateShippingCost(
@@ -251,12 +233,6 @@ export const placeOrder = createServerFn({ method: "POST" })
           ? {
               promo_code: verifiedPromoCode,
               discount_cents: verifiedDiscountCents,
-            }
-          : {}),
-        ...(verifiedFirstOrderDiscountCents > 0
-          ? {
-              first_order_discount_cents: verifiedFirstOrderDiscountCents,
-              discount_cents: verifiedFirstOrderDiscountCents,
             }
           : {}),
       },

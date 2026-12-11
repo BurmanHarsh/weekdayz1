@@ -6,7 +6,6 @@ import crypto from "crypto";
 import { checkRateLimit } from "./rate-limiter";
 import { lookupAndValidatePromo } from "./promos.functions";
 import { calculateShippingCost } from "./shipping";
-import { computeFirstOrderDiscount, computeLoyaltyProgress } from "./loyalty";
 
 function getRazorpayInstance() {
   // Only read server-side env vars — never VITE_ prefixed vars which would leak into the client bundle
@@ -103,17 +102,6 @@ export const createRazorpayOrder = createServerFn({ method: "POST" })
           context.supabase,
         );
         expectedDiscountCents = promo.discountCents;
-      }
-
-      const firstOrderDiscount = computeFirstOrderDiscount(serverSubtotalCents);
-      if (expectedDiscountCents < firstOrderDiscount) {
-        const { data: userOrders } = await context.supabase
-          .from("orders")
-          .select("payment_status, fulfillment_status, total_cents, created_at, shipping_details")
-          .eq("user_id", context.userId);
-        if (computeLoyaltyProgress(userOrders ?? []).isFirstOrder) {
-          expectedDiscountCents = firstOrderDiscount;
-        }
       }
 
       const expectedShippingCents = calculateShippingCost(

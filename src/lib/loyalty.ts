@@ -1,6 +1,5 @@
 export const LOYALTY_REQUIRED_ORDERS = 5;
 export const LOYALTY_PROMO_CODE = "STAMP6FREE";
-export const FIRST_ORDER_DISCOUNT_PERCENT = 10;
 
 export interface LoyaltyProgress {
   stampsCount: number;
@@ -8,12 +7,6 @@ export interface LoyaltyProgress {
   ordersNeeded: number;
   eligibleForFreeOrder: boolean;
   rewardsClaimed: number;
-  isFirstOrder: boolean;
-}
-
-export function computeFirstOrderDiscount(subtotalCents: number): number {
-  if (subtotalCents <= 0) return 0;
-  return Math.round((subtotalCents * FIRST_ORDER_DISCOUNT_PERCENT) / 100);
 }
 
 export interface LoyaltyOrderInput {
@@ -60,7 +53,6 @@ export function computeLoyaltyProgress(orders: LoyaltyOrderInput[]): LoyaltyProg
   const stampsFilled = Math.min(LOYALTY_REQUIRED_ORDERS, stampsSinceReward);
   const eligibleForFreeOrder = stampsSinceReward >= LOYALTY_REQUIRED_ORDERS;
   const ordersNeeded = Math.max(0, LOYALTY_REQUIRED_ORDERS - stampsSinceReward);
-  const isFirstOrder = qualifying.length === 0;
 
   return {
     stampsCount: stampsSinceReward,
@@ -68,6 +60,5 @@ export function computeLoyaltyProgress(orders: LoyaltyOrderInput[]): LoyaltyProg
     ordersNeeded,
     eligibleForFreeOrder,
     rewardsClaimed,
-    isFirstOrder,
   };
 }

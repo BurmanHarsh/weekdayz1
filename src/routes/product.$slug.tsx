@@ -763,7 +763,7 @@ function ProductPageInner() {
 
           {/* Accordions */}
           {([
-            { id: "offers", title: "Offers & Discounts", content: "• Loyalty Reward: Complete 5 orders and get your 6th order FREE (code STAMP6FREE).\n• Check Cart & Checkout for active promo codes.\n• 10% discount on your 1st order (applied automatically at checkout)." },
+            { id: "offers", title: "Offers & Discounts", content: "• Loyalty Reward: Complete 5 orders and get your 6th order FREE (code STAMP6FREE).\n• Check Cart & Checkout for active promo codes." },
             { id: "desc", title: "Description", content: product.description ?? "Premium quality garment crafted with 240+ GSM heavyweight cotton. Boxy oversized fit with drop shoulders. Pre-shrunk and bio-washed for long-lasting comfort." },
             { id: "care", title: "Care Instructions", content: "• Machine wash cold at 30°C with similar colors.\n• Do not bleach.\n• Tumble dry on low heat.\n• Iron inside out at medium heat.\n• Do not dry clean." },
             { id: "exchange", title: "3-Day Exchange Policy", content: "• Exchange eligible items within 3 days of delivery for size, color, wrong item, or print/manufacturing defects.\n• No direct returns or cash refunds once delivered.\n• Items must be unused, unwashed, and have original tags intact.\n• Submit an exchange request directly from Your Account → Orders within 3 days of delivery." },

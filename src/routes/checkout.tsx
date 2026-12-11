@@ -33,11 +33,7 @@ import {
 } from "@/lib/orders.functions";
 import { createRazorpayOrder, getPaymentConfig } from "@/lib/razorpay.functions";
 import { computePromoDiscount } from "@/lib/promos.functions";
-import {
-  computeFirstOrderDiscount,
-  FIRST_ORDER_DISCOUNT_PERCENT,
-  LOYALTY_PROMO_CODE,
-} from "@/lib/loyalty";
+import { LOYALTY_PROMO_CODE } from "@/lib/loyalty";
 import { StorePoliciesNotice } from "@/components/shop/StorePoliciesNotice";
 import { PromoCodeBox } from "@/components/shop/PromoCodeBox";
 
@@ -118,24 +114,11 @@ function Checkout() {
     subtotal,
   );
   const shippingCost = isFreeSixthOrder ? 0 : rawShippingCost;
-  const promoDiscountCents = isFreeSixthOrder
-    ? 0
-    : computePromoDiscount(subtotal, appliedPromo);
-  const firstOrderDiscountCents =
-    !isFreeSixthOrder && loyaltyStatus?.isFirstOrder
-      ? computeFirstOrderDiscount(subtotal)
-      : 0;
-  const isFirstOrderDiscountApplied =
-    !isFreeSixthOrder && firstOrderDiscountCents > promoDiscountCents;
   const discountCents = isFreeSixthOrder
     ? subtotal
-    : isFirstOrderDiscountApplied
-      ? firstOrderDiscountCents
-      : promoDiscountCents;
+    : computePromoDiscount(subtotal, appliedPromo);
   const activePromoCode =
-    !isFreeSixthOrder && !isFirstOrderDiscountApplied && discountCents > 0 && appliedPromo
-      ? appliedPromo.code
-      : undefined;
+    !isFreeSixthOrder && discountCents > 0 && appliedPromo ? appliedPromo.code : undefined;
   const freeShip = shippingCost === 0;
   const total = isFreeSixthOrder
     ? 0
@@ -957,11 +940,6 @@ function Checkout() {
             <div className="flex justify-between text-emerald-700 font-semibold">
               <span>6th Order Free (Loyalty)</span>
               <span>-{formatPrice(subtotal)}</span>
-            </div>
-          ) : isFirstOrderDiscountApplied ? (
-            <div className="flex justify-between text-emerald-700 font-semibold">
-              <span>1st Order Discount ({FIRST_ORDER_DISCOUNT_PERCENT}% OFF)</span>
-              <span>-{formatPrice(discountCents)}</span>
             </div>
           ) : (
             discountCents > 0 &&
